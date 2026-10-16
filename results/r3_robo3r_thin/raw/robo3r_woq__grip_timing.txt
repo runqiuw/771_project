@@ -1,0 +1,7 @@
+images 600
+wall_s 218.5
+model_s 157.0
+model_s_per_img 0.2617
+peak_alloc_GiB 5.754
+peak_reserved_GiB 6.031
+args {'model': 'robo3r_woq', 'splits': 'grip', 'scene_start': 0, 'n_scenes': 75, 'scene_stride': 12, 'frames': '0,5', 'cams': '0,1,2,3', 'bs': 4, 'workers': 1, 'paper_mode': False, 'out': 'D:\\scripts\\771 project\\results\\r3_robo3r_thin\\raw', 'save_pred': '', 'tag': 'robo3r_woq__grip', 'limit': 0, 'analysis_procs': 2}

@@ -1,0 +1,13 @@
+== R8 baseline Thu Oct 15 10:42:40     2026
+9.0M	C:\Users\user\AppData\Local/pip
+2.1G	C:\Users\user/.cache
+chroma
+claude
+codex-runtimes
+huggingface
+mim
+pkg
+torch
+1.7G	/home/cooper/.cache
+740M	/home/cooper/.local
+/home/cooper

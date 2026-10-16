@@ -1,0 +1,7 @@
+images 600
+wall_s 206.0
+model_s 164.3
+model_s_per_img 0.2739
+peak_alloc_GiB 5.663
+peak_reserved_GiB 5.902
+args {'model': 'pi3', 'splits': 'notgrip', 'scene_start': 0, 'n_scenes': 75, 'scene_stride': 12, 'frames': '0,5', 'cams': '0,1,2,3', 'bs': 4, 'workers': 1, 'paper_mode': False, 'out': 'D:\\scripts\\771 project\\results\\r3_robo3r_thin\\raw', 'save_pred': '', 'tag': 'pi3__notgrip', 'limit': 0, 'analysis_procs': 2}

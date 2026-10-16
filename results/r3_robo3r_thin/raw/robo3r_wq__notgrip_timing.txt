@@ -1,0 +1,7 @@
+images 1200
+wall_s 456.3
+model_s 317.0
+model_s_per_img 0.2641
+peak_alloc_GiB 5.757
+peak_reserved_GiB 6.033
+args {'model': 'robo3r_wq', 'splits': 'notgrip', 'scene_start': 0, 'n_scenes': 150, 'scene_stride': 6, 'frames': '0,5', 'cams': '0,1,2,3', 'bs': 4, 'workers': 2, 'paper_mode': False, 'out': 'D:\\scripts\\771 project\\results\\r3_robo3r_thin\\raw', 'save_pred': 'D:\\scripts\\771 project\\data\\robo3r\\preds', 'tag': 'robo3r_wq__notgrip', 'limit': 0, 'analysis_procs': 3}

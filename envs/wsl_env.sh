@@ -1,0 +1,10 @@
+export PROJ="/mnt/d/scripts/771 project"
+export HOME="$PROJ/.wslhome"            # 兜住所有写 ~ 的工具
+export TMPDIR="$PROJ/tmp"
+export XDG_CACHE_HOME="$PROJ/.cache" XDG_CONFIG_HOME="$PROJ/.wslhome/.config" XDG_DATA_HOME="$PROJ/.wslhome/.local/share"
+export UV_CACHE_DIR="$PROJ/.cache/uv" UV_PYTHON_INSTALL_DIR="$PROJ/.cache/uv-python" UV_TOOL_DIR="$PROJ/.cache/uv-tools"
+export PIP_CACHE_DIR="$PROJ/.cache/pip" HF_HOME="$PROJ/.cache/huggingface" TORCH_HOME="$PROJ/.cache/torch"
+export MPLCONFIGDIR="$PROJ/.cache/matplotlib" CUDA_CACHE_PATH="$PROJ/.cache/nv"
+export WANDB_MODE=offline WANDB_DIR="$PROJ/logs/wandb"
+export PATH="$PROJ/tools/bin:$PATH"
+mkdir -p "$HOME" "$TMPDIR" "$PROJ/.cache" "$PROJ/tools/bin" "$PROJ/logs"

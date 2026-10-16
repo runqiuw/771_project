@@ -1,0 +1,110 @@
+D:\scripts\771 project\envs\sapien\Lib\site-packages\sapien\wrapper\pinocchio_model.py:299: UserWarning: pinnochio package is not installed, robotics functionalities will not be available
+  warnings.warn(
+D415 0.3 A f0 20.08s
+D415 0.3 A f1 16.26s
+D415 0.3 A f2 8.15s
+D415 0.3 B f0 6.37s
+D415 0.3 B f1 5.63s
+D415 0.3 B f2 5.92s
+D415 0.45 A f0 5.26s
+D415 0.45 A f1 5.55s
+D415 0.45 A f2 6.03s
+D415 0.45 B f0 5.70s
+D415 0.45 B f1 6.34s
+D415 0.45 B f2 5.32s
+D415 0.6 A f0 5.23s
+D415 0.6 A f1 7.07s
+D415 0.6 A f2 6.04s
+D415 0.6 B f0 5.89s
+D415 0.6 B f1 5.53s
+D415 0.6 B f2 5.57s
+D405_active 0.1 A f0 4.80s
+D405_active 0.1 A f1 3.98s
+D405_active 0.1 A f2 4.03s
+D405_active 0.1 B f0 4.63s
+D405_active 0.1 B f1 4.06s
+D405_active 0.1 B f2 4.26s
+D405_active 0.2 A f0 6.68s
+D405_active 0.2 A f1 5.51s
+D405_active 0.2 A f2 6.01s
+D405_active 0.2 B f0 10.27s
+D405_active 0.2 B f1 17.20s
+D405_active 0.2 B f2 8.66s
+D405_active 0.3 A f0 6.12s
+D405_active 0.3 A f1 6.04s
+D405_active 0.3 A f2 5.64s
+D405_active 0.3 B f0 5.38s
+D405_active 0.3 B f1 3.25s
+D405_active 0.3 B f2 3.12s
+D:\scripts\771 project\envs\sapien\Lib\site-packages\sapien\wrapper\pinocchio_model.py:299: UserWarning: pinnochio package is not installed, robotics functionalities will not be available
+  warnings.warn(
+D405_active 0.6 A f0 36.92s
+D405_active 0.6 A f1 17.62s
+D405_active 0.6 A f2 56.29s
+D405_active 0.6 B f0 19.00s
+D405_active 0.6 B f1 13.75s
+D405_active 0.6 B f2 5.07s
+index: 42 frames in D:\scripts\771 project\experiments\r4_depth_restore\..\..\results\r4_depth_restore\data
+D:\scripts\771 project\envs\sapien\Lib\site-packages\sapien\wrapper\pinocchio_model.py:299: UserWarning: pinnochio package is not installed, robotics functionalities will not be available
+  warnings.warn(
+D405_passive 0.1 A f0 3.64s
+D405_passive 0.1 A f1 3.35s
+D405_passive 0.1 A f2 3.38s
+D405_passive 0.1 B f0 3.28s
+D405_passive 0.1 B f1 3.06s
+D405_passive 0.1 B f2 3.14s
+index: 48 frames in D:\scripts\771 project\experiments\r4_depth_restore\..\..\results\r4_depth_restore\data
+D:\scripts\771 project\envs\sapien\Lib\site-packages\sapien\wrapper\pinocchio_model.py:299: UserWarning: pinnochio package is not installed, robotics functionalities will not be available
+  warnings.warn(
+D405_passive 0.2 A f0 1.75s
+D405_passive 0.2 A f1 1.51s
+D405_passive 0.2 A f2 1.51s
+D405_passive 0.2 B f0 1.70s
+D405_passive 0.2 B f1 1.54s
+D405_passive 0.2 B f2 1.54s
+index: 54 frames in D:\scripts\771 project\experiments\r4_depth_restore\..\..\results\r4_depth_restore\data
+D:\scripts\771 project\envs\sapien\Lib\site-packages\sapien\wrapper\pinocchio_model.py:299: UserWarning: pinnochio package is not installed, robotics functionalities will not be available
+  warnings.warn(
+D405_passive 0.3 A f0 2.54s
+D405_passive 0.3 A f1 3.04s
+D405_passive 0.3 A f2 3.05s
+D405_passive 0.3 B f0 3.09s
+D405_passive 0.3 B f1 2.95s
+D405_passive 0.3 B f2 2.98s
+index: 60 frames in D:\scripts\771 project\experiments\r4_depth_restore\..\..\results\r4_depth_restore\data
+D:\scripts\771 project\envs\sapien\Lib\site-packages\sapien\wrapper\pinocchio_model.py:299: UserWarning: pinnochio package is not installed, robotics functionalities will not be available
+  warnings.warn(
+D405_passive 0.6 A f0 3.51s
+D405_passive 0.6 A f1 3.50s
+D405_passive 0.6 A f2 3.51s
+D405_passive 0.6 B f0 3.26s
+D405_passive 0.6 B f1 3.15s
+D405_passive 0.6 B f2 2.88s
+index: 66 frames in D:\scripts\771 project\experiments\r4_depth_restore\..\..\results\r4_depth_restore\data
+D:\scripts\771 project\envs\sapien\Lib\site-packages\sapien\wrapper\pinocchio_model.py:299: UserWarning: pinnochio package is not installed, robotics functionalities will not be available
+  warnings.warn(
+D415_passive 0.3 A f0 5.24s
+D415_passive 0.3 A f1 3.70s
+D415_passive 0.3 A f2 5.84s
+D415_passive 0.3 B f0 7.85s
+D415_passive 0.3 B f1 7.26s
+D415_passive 0.3 B f2 7.00s
+index: 72 frames in D:\scripts\771 project\experiments\r4_depth_restore\..\..\results\r4_depth_restore\data
+D:\scripts\771 project\envs\sapien\Lib\site-packages\sapien\wrapper\pinocchio_model.py:299: UserWarning: pinnochio package is not installed, robotics functionalities will not be available
+  warnings.warn(
+D415_passive 0.45 A f0 2.10s
+D415_passive 0.45 A f1 1.58s
+D415_passive 0.45 A f2 1.59s
+D415_passive 0.45 B f0 2.08s
+D415_passive 0.45 B f1 3.01s
+D415_passive 0.45 B f2 3.44s
+index: 78 frames in D:\scripts\771 project\experiments\r4_depth_restore\..\..\results\r4_depth_restore\data
+D:\scripts\771 project\envs\sapien\Lib\site-packages\sapien\wrapper\pinocchio_model.py:299: UserWarning: pinnochio package is not installed, robotics functionalities will not be available
+  warnings.warn(
+D415_passive 0.6 A f0 2.07s
+D415_passive 0.6 A f1 1.59s
+D415_passive 0.6 A f2 1.59s
+D415_passive 0.6 B f0 3.55s
+D415_passive 0.6 B f1 3.39s
+D415_passive 0.6 B f2 3.08s
+index: 84 frames in D:\scripts\771 project\experiments\r4_depth_restore\..\..\results\r4_depth_restore\data

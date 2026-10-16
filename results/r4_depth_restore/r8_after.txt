@@ -1,0 +1,18 @@
+Thu Oct 15 12:39:08     2026
+WIN LOCALAPPDATA/pip: 8738765
+WIN USERPROFILE/.cache: 2140121597
+WIN USERPROFILE/.cache/huggingface: 27771
+WIN USERPROFILE/.cache/torch: 260489449
+WSL home/.cache: 1735761387
+WSL home/.local: 762689332
+--- files newer than baseline (10:44) under USERPROFILE/.cache, LOCALAPPDATA/pip, USERPROFILE/.gdown|.cache/gdown|.huggingface|.torch:
+ls: cannot access 'C:\Users\user/.gdown': No such file or directory
+ls: cannot access 'C:\Users\user/.cache/gdown': No such file or directory
+ls: cannot access 'C:\Users\user/.huggingface': No such file or directory
+--- project dirs (du -sh):
+5.3G	envs/r4_torch
+3.9G	third_party/FoundationStereo
+1.9G	third_party/DREDS
+11G	third_party/manip-as-in-sim-suite
+2.0G	results/r4_depth_restore
+483K	experiments/r4_depth_restore

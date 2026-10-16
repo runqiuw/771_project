@@ -1,0 +1,16 @@
+== S3 R8 after 2026-10-15T03:13:37-05:00
+1735761387	/home/cooper/.cache
+762689332	/home/cooper/.local
+-- Windows
+8738765	C:\Users\user\AppData\Local/pip
+2140121597	C:\Users\user/.cache
+-- files newer than 02:59 under Windows pip/.cache:
+-- project dirs
+380M	envs/sapien
+437K	experiments/depth_probe
+34M	results/depth_probe
+43M	tmp/s3_wheels
+130M	.cache/pip
+188K	.cache/matplotlib
+e/pip
+188K	.cache/matplotlib
