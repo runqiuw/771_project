@@ -4,7 +4,8 @@
 tmp/
 tools/
 envs/*/
-data/
+data/*
+!data/README.md
 third_party/
 runs/
 logs/
