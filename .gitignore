@@ -19,3 +19,7 @@ __pycache__/
 *.pth
 *.ckpt
 *.safetensors
+
+# local reference docs (contain third-party PDFs)
+docs/Initial_document/
+*.npy

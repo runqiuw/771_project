@@ -110,7 +110,7 @@
   - [crop_D415_disp128_0.6.png](figs/crop_D415_disp128_0.6.png)：只剩 5 mm 圆柱，并且旁边有投射器阴影；
   - [crop_D405_active_0.1.png](figs/crop_D405_active_0.1.png)：近距离时散斑比细圆柱还粗；
   - [crop_D405_passive_0.2.png](figs/crop_D405_passive_0.2.png)：被动模式下细圆柱被加粗，桌面大部分无效。
-- 第 0 帧的原始数组（理想深度、双目深度、左红外图、分割）存在 [frames_f0.npz](frames_f0.npz)（29 MB）。
+- 第 0 帧的原始数组（理想深度、双目深度、左红外图、分割）存在 [frames_f0.npz](../../runs/E04_stereo_depth_probe/frames_f0.npz)（29 MB）。
 
 ### 4.4 速度（1280×720，去掉第一帧预热后取中位数）
 

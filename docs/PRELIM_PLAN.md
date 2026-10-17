@@ -37,9 +37,9 @@ export XDG_CACHE_HOME="$PROJ/.cache" XDG_CONFIG_HOME="$PROJ/.wslhome/.config" XD
 export UV_CACHE_DIR="$PROJ/.cache/uv" UV_PYTHON_INSTALL_DIR="$PROJ/.cache/uv-python" UV_TOOL_DIR="$PROJ/.cache/uv-tools"
 export PIP_CACHE_DIR="$PROJ/.cache/pip" HF_HOME="$PROJ/.cache/huggingface" TORCH_HOME="$PROJ/.cache/torch"
 export MPLCONFIGDIR="$PROJ/.cache/matplotlib" CUDA_CACHE_PATH="$PROJ/.cache/nv"
-export WANDB_MODE=offline WANDB_DIR="$PROJ/logs/wandb"
+export WANDB_MODE=offline WANDB_DIR="$PROJ/runs/_wandb"
 export PATH="$PROJ/tools/bin:$PATH"
-mkdir -p "$HOME" "$TMPDIR" "$PROJ/.cache" "$PROJ/tools/bin" "$PROJ/logs"
+mkdir -p "$HOME" "$TMPDIR" "$PROJ/.cache" "$PROJ/tools/bin" "$PROJ/runs"
 ```
 uv 用官方安装脚本装到 `$PROJ/tools/bin`（`UV_INSTALL_DIR="$PROJ/tools/bin" INSTALLER_NO_MODIFY_PATH=1`）。
 
