@@ -113,7 +113,7 @@ rollout.enabled=false task.demos_per_env=100 task.data_subfolder=core_depth_n100
 | `tools/`（uv）、`envs/hfcli`（hf 命令行）、`logs/` | 37 MB、4 MB、<1 MB |
 | **合计** | **约 18 GB** |
 
-**R8（会话开始 02:59 和结束 05:07 对比，`runs/_unsorted/s2_r8_baseline.txt`、`runs/_unsorted/s2_r8_after.txt`）**：
+**R8（会话开始 02:59 和结束 05:07 对比，`experiments/E03_train_cost/s2_r8_baseline.txt`、`experiments/E03_train_cost/s2_r8_after.txt`）**：
 - WSL 真实 home `/home/cooper/.cache`：1,735,761,387 B → 1,735,761,387 B（不变）；`/home/cooper/.local`：762,689,332 B → 762,689,332 B（不变）。`find -newermt` 在这两个目录下找不到本会话之后的新文件。
 - Windows `%LOCALAPPDATA%\pip`：8,738,765 B → 8,738,765 B（不变）；`%USERPROFILE%\.cache`：2,140,121,597 B → 2,140,121,597 B（不变），也没有新文件。
 - `/tmp` 下只有系统自己的条目（X11、systemd），`/dev/shm` 为空。DataLoader 的 socket 用的是抽象地址，不落盘。

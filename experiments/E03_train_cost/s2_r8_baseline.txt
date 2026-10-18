@@ -1,0 +1,6 @@
+date: 2026-10-15T02:59:05-05:00
+1735761387	/home/cooper/.cache
+762689332	/home/cooper/.local
+0
+8738765	/c/Users/user/AppData/Local/pip
+2140121597	/c/Users/user/.cache
