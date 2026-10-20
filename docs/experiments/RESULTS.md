@@ -100,3 +100,19 @@ Spot-checked by the main session against `table_robo3r_wq_px.csv` and `scurve_fi
 - Fix: `audit.py` `clean_edge_labels` relabels object pixels that are ≥ 5 cm behind their nearest same-label neighbour as background. All 8 demos were re-run; points >15 cm from their part's main component dropped from 335 to 4.
 - Effect: raw needle / ring counts drop 2–18 %. The survivors of the hand-frame crop were mostly these table points, so the conclusion gets stronger: in align/insert the needle has **0** points after the crop (was 0.2–0.4 in the Adapt3R input, 5.2 / 3.8 at full 128 px). Square changes by < 4 %. The P4 recommendations are unchanged.
 
+## 2026-10-20 · E07 temporal anchor (offline, no training) → [experiments/E07_temporal_anchor/REPORT.md](../../experiments/E07_temporal_anchor/REPORT.md)
+
+Setup: consecutive frames over reach → insert, MimicGen Threading and Square, demos 0–4 each (1215 frames; full 128 px cloud + Adapt3R input). Anchored samplers use a 50 % local / 50 % global quota with an 8 cm ball. Metrics are coverage and on-target within 5 mm.
+
+- **The future-EE anchor helps little.** Numbers are at N = 512.
+  - **Threading:** coverage now 0.13–0.22 → fut16 / EE-path 0.14–0.32. On-target ×1.6–2.1 in transport/align, ×1.05–1.3 in insert. Needle tip (0.01–0.03) and ring (0.07) stay uncovered in insert.
+  - **Square:** single future point ×0.57–1.08; EE-path ball ×0.97–1.38.
+  - **Cause:** the gripper holds the needle by the handle and stays 13–14 cm from tip and ring; 16 steps (0.8 s) ahead it is still 13.1 / 13.6 cm away.
+- **A goal anchor closes the gap.** A ball on the static target (ring / peg centroid) plus the current EE gets coverage 0.91–0.97 in Threading align/insert. That is ≈ the privileged critical-centroid ball (0.98–0.99), with tip and ring 0.95–1.00. Square align/insert: 0.83–0.96.
+- **Memory under synthetic occlusion.** All critical points are dropped, which gives 0.02–0.04 coverage; cached critical points from t−g… are then added.
+  - Gap 2: Threading insert recovers 0.85–0.95 with any carry.
+  - Gap 16: only the ground-truth per-part carry stays at 0.82–0.90. Static or gripper-rigid carry falls to 0.09–0.54 in align/insert.
+  - Exponential forgetting (τ = 8) gains ≤ 0.05 and costs up to 0.4.
+- **Adapt3R input, Threading:** still 0 critical points (median) in transport/align/insert, so anchors are moot there. Square has 22–53 points; future ≈ current, goal ×1.5–1.8.
+- **Cost:** 5.5 min export + 34 min CPU evaluation; 349 MB in `runs/E07_temporal_anchor/`. New code: `lodsampling.anchor_balls`, `lodsampling.temporal`, `tests/test_temporal.py` (suite 46/46).
+

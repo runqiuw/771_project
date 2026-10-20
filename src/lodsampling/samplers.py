@@ -130,6 +130,29 @@ def global_plus_gripper(points, cam_id, ee_pos, seg_mask, N, *, seed=0, valid=No
     return _finalize(_fill_global(points, elig, chosen, N, rng), N, rng)
 
 
+def anchor_balls(points, cam_id, ee_pos, seg_mask, N, *, seed=0, valid=None, crop=None,
+                 anchors=None, radius=0.08, frac_local=0.5, self_mask=None, **_):
+    """Temporal / predicted anchors (E07): frac_local*N xyz-FPS points inside
+    the union of balls of `radius` around `anchors` (K, 3), gripper self-points
+    excluded; the rest is the global safety quota, xyz FPS seeded with the
+    local picks. anchors=None uses ee_pos, i.e. global_plus_gripper with a 50 %
+    local share. Anchors can be future end-effector positions (privileged
+    offline: they are the demo's action labels), points along a predicted EE
+    path, or any other point of interest."""
+    rng = np.random.default_rng(seed)
+    elig = _eligible(points, valid, crop)
+    A = np.asarray(ee_pos if anchors is None else anchors, np.float32).reshape(-1, 3)
+    xyz = points[:, :3]
+    local = np.zeros(len(points), bool)
+    for a in A:
+        local |= np.linalg.norm(xyz - a, axis=1) <= radius
+    local &= elig
+    if self_mask is not None:
+        local &= ~np.asarray(self_mask, bool)
+    chosen = fps(xyz, int(round(frac_local * N)), valid=local, rng=rng)
+    return _finalize(_fill_global(points, elig, chosen, N, rng), N, rng)
+
+
 def mask_fps(points, cam_id, ee_pos, seg_mask, N, *, seed=0, valid=None, crop=None,
              frac_global=0.1, **_):
     """xyz FPS inside seg_mask with (1-frac_global)*N points, the rest global
@@ -213,6 +236,7 @@ SAMPLERS = {
     "voxel_random": voxel_random,
     "camera_quota": camera_quota,
     "global_plus_gripper": global_plus_gripper,
+    "anchor_balls": anchor_balls,
     "mask_fps": mask_fps,
     "weighted_fps_max": weighted_fps_max,
     "weighted_fps_hier": weighted_fps_hier,

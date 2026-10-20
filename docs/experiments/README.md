@@ -12,6 +12,7 @@ One row per experiment. Phase / status live here, not in the directory tree. Cod
 | E04_stereo_depth_probe | Can realistic stereo depth run locally; how much thin structure is lost? | prelim | done | SAPIEN 3 stereo runs on the 4060; survival is an S-curve in px width (≤4.5 px lost, ~6 px half); lost pixels get background depth | `envs/sapien` | depth_probe |
 | E05_robo3r_thin | How well does Robo3R recover thin structures? | prelim | done | Test sets have almost no <2 mm structures (1.5 mm claim untestable); object error ~17 mm; no cliff but cm-level errors | `envs/robo3r` | r3 |
 | E06_depth_restore | Can depth-restoration models recover thin cylinders? | prelim | done | No model rescues <6 px under active stereo; background-filling gets worse; only passive stereo + FoundationStereo works | `envs/r4_torch`, `envs/sapien` | r4 |
+| E07_temporal_anchor | Does a temporal anchor (future EE k steps ahead, cached points from earlier frames) steer sampling onto critical geometry better than the current-EE anchor? | prelim | done | Future EE gives only ×1.05–1.6 on Threading and none on Square; the gripper stays ~13 cm from the needle tip/ring, so a goal/interaction-point anchor (cov 0.91–0.97) is what helps. Memory restores occlusion loss only with a per-part (held vs static) carry | `third_party/Adapt3R/.venv` (WSL) + `envs/win-p1` | – |
 
 New experiment: copy `experiments/_template/`, take the next ID, add a row.
 
