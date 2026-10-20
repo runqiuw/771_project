@@ -116,3 +116,26 @@ Setup: consecutive frames over reach → insert, MimicGen Threading and Square, 
 - **Adapt3R input, Threading:** still 0 critical points (median) in transport/align/insert, so anchors are moot there. Square has 22–53 points; future ≈ current, goal ×1.5–1.8.
 - **Cost:** 5.5 min export + 34 min CPU evaluation; 349 MB in `runs/E07_temporal_anchor/`. New code: `lodsampling.anchor_balls`, `lodsampling.temporal`, `tests/test_temporal.py` (suite 46/46).
 
+## 2026-10-20 · E08 tool-tip anchor (offline, no training; E07 §6.2 at RW's request) → [experiments/E08_tool_tip_anchor/REPORT.md](../../experiments/E08_tool_tip_anchor/REPORT.md)
+
+Setup: E07's clouds and metrics, frames from the grasp frame (E07 `t_lift`) on, plus Square frames after closest approach. The anchor is `EE(t) · inv(EE(t_g)) · P_obj(t_g) · p_tool`: the needle free end, or the nut-rim centre. Versions:
+- exact grasp-time pose;
+- noisy pose: 2 / 5 / 10 / 20 mm + 1 / 3 / 5 / 10°, 3 draws per demo;
+- the per-frame true tip as reference.
+
+Anchored samplers use an 8 cm ball and a 50 % global quota (plus 4 / 2 cm balls for the tip alone). Release is taken from the gripper finger opening.
+
+- **The tool-tip anchor reaches the interaction region.** Threading N = 512, r128:
+  - align / insert: coverage tip 0.92 / 0.94, vs now 0.22 / 0.18, goal 0.82 / 0.93, now+goal 0.91 / 0.97, centroid 0.98 / 0.99. Needle tip and ring 0.97–1.00 (now: 0.01–0.07).
+  - Distance to the needle tip is 0.8–1.1 cm (current EE: 13.6 cm).
+- **`tip+goal` is the best non-oracle anchor across phases.**
+  - Threading transport 0.98 vs now+goal 0.81.
+  - Square transport 0.95 vs 0.83; align / insert 0.96–0.98.
+- **Robust to the grasp-time estimate at the 8 cm scale.**
+  - 20 mm / 10° error costs ≤ 0.06 coverage.
+  - The needle itself settles 8–14 mm in the grasp after lift (demos 1, 3, 4); tip_r08 still equals tip_true_r08.
+  - Error matters only for small balls: at 2 cm, needle-tip coverage falls 0.99 → 0.93 (10 mm) → 0.61 (20 mm). Small balls are worse overall here anyway.
+- **It breaks after release.** In Square the gripper opens at t = 129–154; the carried point is then 8–10 cm off, and nut-rim coverage drops to 0.43 (true pose 0.84). tip+goal still gives 0.87, because the nut ends at the goal. A release test (gripper width) is required.
+- **Adapt3R input:** Threading still has 0 critical points after the grasp. Square transport tip+goal 0.99 vs now+goal 0.93.
+- **Cost:** 28 min CPU evaluation + ~1 min WSL rendering; 33 MB in `runs/E08_tool_tip_anchor/`. No library changes.
+
