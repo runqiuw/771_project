@@ -118,6 +118,47 @@ def render_cam(sim, cam, res):
     return rgb[::-1].copy(), d[::-1].copy(), seg[::-1].copy()
 
 
+EDGE_TOL_NB = 0.05     # m: a labelled pixel this far behind its nearest same-label 3x3 neighbour is mislabelled
+EDGE_TOL_ISO = 0.10    # m: same test for isolated pixels, against the label's median depth in the image
+
+
+def clean_edge_labels(part, depth):
+    """Relabel object-part pixels (id >= 2) whose depth belongs to the surface behind them as background (0).
+
+    The depth render is multisampled (offsamples=4) but the segmentation render is not, so on the
+    silhouette of thin parts some pixels are labelled e.g. 'needle' while their depth is the table
+    0.3 m behind; back-projected, they become 'needle' points lying on the table (see
+    tmp/e02_label_check/REPORT.md). Adapt3R itself never reads the segmentation, so only labels are
+    fixed here; depth and point positions are untouched.
+    Returns the cleaned label image and the number of relabelled pixels per part id.
+    """
+    h, w = part.shape
+    out = part.copy()
+    pad_p = np.pad(part, 1, constant_values=-1)
+    pad_d = np.pad(depth, 1, constant_values=np.inf)
+    # nearest depth among the 8 neighbours that carry the same label
+    nb_min = np.full((h, w), np.inf)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dy == 0 and dx == 0:
+                continue
+            p = pad_p[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
+            d = pad_d[1 + dy:1 + dy + h, 1 + dx:1 + dx + w]
+            nb_min = np.where(p == part, np.minimum(nb_min, d), nb_min)
+    moved = {}
+    for pid in np.unique(part):
+        if pid <= 1:   # background, and robot: its links overlap each other at different depths legitimately
+            continue
+        m = part == pid
+        has_nb = np.isfinite(nb_min)
+        bad = m & has_nb & (depth > nb_min + EDGE_TOL_NB)
+        bad |= m & ~has_nb & (depth > np.median(depth[m]) + EDGE_TOL_ISO)
+        if bad.any():
+            out[bad] = 0
+            moved[int(pid)] = int(bad.sum())
+    return out, moved
+
+
 def needle_tip_mask(sim, pts):
     """Points within NEEDLE_TIP_LEN of the free (non-handle) end of the needle shaft."""
     m = sim.model
@@ -236,6 +277,10 @@ def main():
                     part = np.zeros(seg.shape[:2], dtype=np.int16)
                     is_geom = seg[..., 0] == int(mujoco.mjtObj.mjOBJ_GEOM)
                     part[is_geom] = gtab[seg[..., 1][is_geom]]
+                    part, moved = clean_edge_labels(part, depth)
+                    for pid, k in moved.items():
+                        rows.append(dict(task=task, demo=di, phase=phase, t=t, res=res, cam=cam, stage="relabeled_edge",
+                                         part=names[pid], n=k, n_crop=0))
                     valid = (depth < 0.99 * far).reshape(-1)
                     pts = backproject(depth, K, E)
                     pflat = part.reshape(-1).copy()

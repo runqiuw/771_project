@@ -18,9 +18,9 @@ Spot-checked by the main session: the 39 S1 tests pass in its venv; Adapt3R's `c
 - `lodsampling` (10 samplers, HANDOFF §9.3 interface) and the npz CLI are ready.
 
 ### P2 · MimicGen point-cloud audit (S2) → [experiments/E02_mimicgen_audit/REPORT.md](../experiments/E02_mimicgen_audit/REPORT.md)
-- **In the default Adapt3R pipeline, Threading's critical geometry is ≈0 points during align and insert.** The encoder actually sees a 32×32 grid per camera (2048 points). After the default hand-frame crop (keeps hand-frame z > 0, i.e. below the gripper), the needle has 0.2–0.4 points, the needle tip 0, and the ring rim 0–0.4.
-- At full 128 px the crop alone cuts the needle 52 → 5 (align) and 59 → 4 (insert), and the ring rim 25 → 2.
-- **The wrist camera never sees the needle shaft in Threading** (the handle fills the view); in Square it does see the nut rim (1063 vs 258 points).
+- **In the default Adapt3R pipeline, Threading's critical geometry is ≈0 points during align and insert.** The encoder actually sees a 32×32 grid per camera (2048 points). After the default hand-frame crop (keeps hand-frame z > 0, i.e. below the gripper), the needle has 0 points, the needle tip 0, and the ring rim 0–0.4 (corrected 2026-10-19; see below).
+- At full 128 px the crop alone cuts the needle 47 → 0 (align) and 55 → 0.4 (insert), and the ring rim 23 → 0.2.
+- **The wrist camera never sees the needle shaft in Threading** (the handle fills the view); in Square it does see the nut rim (1056 vs 247 points).
 - **Explains Adapt3R's insensitivity to p**: candidates are capped at ~1500 after the crop, nearly all background. The bottleneck sits *before* sampling (grid resolution + hand crop + wrist occlusion).
 - `encoder=dp3` uses the full 128×128×2 = 32k points, a world-box crop only, and xyz-FPS to 512.
 - Data: depth is stored as uint16 mm, and back-projection in fp16 adds 0.35 mm median (max ~1 mm) error.
@@ -91,3 +91,9 @@ Spot-checked by the main session against `table_robo3r_wq_px.csv` and `scurve_fi
 - Deleted `experiments/E06_depth_restore/preds/` (1.6 GB); it can be regenerated with the scripts in about 15 GPU-minutes.
 - Slimmed the CDM checkpoints `cdm_d435.ckpt` / `cdm_d405.ckpt` to `{'state_dict'}` only (5.47 → 2.64 GB each). All 768 tensors were verified identical before replacing. The filename and load path are unchanged (`run_cdm.py` uses the `state_dict` branch).
 - D: free space went from 67 GB to 81 GB.
+
+### P2 erratum (2026-10-19) → [experiments/E02_mimicgen_audit/REPORT.md §8](../experiments/E02_mimicgen_audit/REPORT.md)
+- Found while building the result viewer (`viz/`): on the silhouette of thin parts, a few pixels were labelled as the object (needle, ring rim) while their depth was the table behind it. Back-projected, they became "needle" points lying on the table. The cause is probably MSAA on the depth render but not on the segmentation render (not verified separately). Adapt3R never reads segmentation, so only our labels were wrong, not the clouds Adapt3R sees.
+- Fix: `audit.py` `clean_edge_labels` relabels object pixels that are ≥ 5 cm behind their nearest same-label neighbour as background. All 8 demos were re-run; points >15 cm from their part's main component dropped from 335 to 4.
+- Effect: raw needle / ring counts drop 2–18 %. The survivors of the hand-frame crop were mostly these table points, so the conclusion gets stronger: in align/insert the needle has **0** points after the crop (was 0.2–0.4 in the Adapt3R input, 5.2 / 3.8 at full 128 px). Square changes by < 4 %. The P4 recommendations are unchanged.
+
