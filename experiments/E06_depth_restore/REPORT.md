@@ -1,6 +1,6 @@
 # R4：深度修复 / learned stereo 能否救回主动双目丢掉的细结构
 
-2026-10-15 · 执行会话 r4 · 依据：[LIT_REVIEW.md](../../docs/LIT_REVIEW.md) §3 #4，[lit/A2_geometry_depth.md](../../docs/lit/A2_geometry_depth.md)，探针 [experiments/E04_stereo_depth_probe/REPORT.md](../E04_stereo_depth_probe/REPORT.md)
+2026-10-15 · 执行会话 r4 · 依据：[LIT_REVIEW.md](../../docs/idea_exploration/history/LIT_REVIEW.md) §3 #4，[lit/A2_geometry_depth.md](../../docs/lit/A2_geometry_depth.md)，探针 [experiments/E04_stereo_depth_probe/REPORT.md](../E04_stereo_depth_probe/REPORT.md)
 
 ## 0. 结论（≤5 行）
 

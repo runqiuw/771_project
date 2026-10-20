@@ -1,6 +1,6 @@
 # S3 / 探针 D：真实感双目深度模拟（SAPIEN `StereoDepthSensor`）
 
-2026-10-15 · 执行会话 S3 · 计划：[PRELIM_PLAN.md](../../docs/PRELIM_PLAN.md) §5 S3
+2026-10-15 · 执行会话 S3 · 计划：[PRELIM_PLAN.md](../../docs/experiments/PRELIM_PLAN.md) §5 S3
 
 ## 0. 结论
 

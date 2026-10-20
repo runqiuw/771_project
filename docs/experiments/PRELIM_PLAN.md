@@ -1,8 +1,8 @@
 # 本机 preliminary study 计划（P1–P5）
 
-> **2026-10-15 目录已重组**：本文是重组前写的历史计划，正文里的 `results/…`、`experiments/p?_…`、`lodsampling/`、`logs/` 是旧路径。新位置见 [../README.md](../README.md) 和 [experiments.md](experiments.md)（旧→新映射：p1→E01，p2→E02，p3→E03，depth_probe→E04，r3→E05，r4→E06；大文件和日志在 `runs/`）。
+> **2026-10-15 目录已重组**：本文是重组前写的历史计划，正文里的 `results/…`、`experiments/p?_…`、`lodsampling/`、`logs/` 是旧路径。新位置见 [../README.md](../../README.md) 和 [experiments.md](README.md)（旧→新映射：p1→E01，p2→E02，p3→E03，depth_probe→E04，r3→E05，r4→E06；大文件和日志在 `runs/`）。
 
-2026-10-15 · 作者：主会话（给 RW 和执行会话看）· 背景：[ANALYSIS.md](ANALYSIS.md)、[LITERATURE.md](LITERATURE.md)、`C:\Users\user\Downloads\HANDOFF.md`（只读）
+2026-10-15 · 作者：主会话（给 RW 和执行会话看）· 背景：[ANALYSIS.md](../idea_exploration/history/ANALYSIS.md)、[LITERATURE.md](../idea_exploration/history/LITERATURE.md)、`C:\Users\user\Downloads\HANDOFF.md`（只读）
 
 ## 1. 目标
 

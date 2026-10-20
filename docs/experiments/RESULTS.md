@@ -6,7 +6,7 @@ Main-session summary of the experiment results. Details live in each `experiment
 
 Spot-checked by the main session: the 39 S1 tests pass in its venv; Adapt3R's `config/algo/encoder/adapt3r.yaml` has `do_hand_crop: true`, `num_points: 512`, `downsample_mode: feat`; `adapt3r.py:197-200` nearest-downsamples the xyz map to the feature-map size; the CLIP RN50 stops at layer1 (stride 4 → 128 px input gives 32×32); `dp3.yaml` has `do_hand_crop: false`.
 
-### P1 · synthetic sampling (S1) → [experiments/E01_synthetic_sampling/REPORT.md](../experiments/E01_synthetic_sampling/REPORT.md)
+### P1 · synthetic sampling (S1) → [experiments/E01_synthetic_sampling/REPORT.md](../../experiments/E01_synthetic_sampling/REPORT.md)
 - Under uniform xyz-FPS, 1–10 mm cylinders get **~3 points at N=128 and 16–31 at N=2048 (1–2 % of samples)**; coverage 0.08 → 0.45. FPS allocates by geometric extent, so the count barely depends on diameter.
 - At N=1024 on 1 mm, relative to FPS: camera quota ×1.5, gripper ball ×1.1 (depends on the task phase), weighted-max ×2.7, **hierarchical weighted ×3.7 (cov 0.94)**, mask-FPS cov 1.0 (privileged), oracle saturates at N=128.
 - **For ≤2 mm, the ceiling is set by sensing**: the raw cloud holds only ~54 points on a 1 mm cylinder (10–25 at 84–128 px).
@@ -17,7 +17,7 @@ Spot-checked by the main session: the 39 S1 tests pass in its venv; Adapt3R's `c
 - The w² (surfaces) / w (lines) density law holds: fitted exponents 1.8–2.1 and 0.85–1.0.
 - `lodsampling` (10 samplers, HANDOFF §9.3 interface) and the npz CLI are ready.
 
-### P2 · MimicGen point-cloud audit (S2) → [experiments/E02_mimicgen_audit/REPORT.md](../experiments/E02_mimicgen_audit/REPORT.md)
+### P2 · MimicGen point-cloud audit (S2) → [experiments/E02_mimicgen_audit/REPORT.md](../../experiments/E02_mimicgen_audit/REPORT.md)
 - **In the default Adapt3R pipeline, Threading's critical geometry is ≈0 points during align and insert.** The encoder actually sees a 32×32 grid per camera (2048 points). After the default hand-frame crop (keeps hand-frame z > 0, i.e. below the gripper), the needle has 0 points, the needle tip 0, and the ring rim 0–0.4 (corrected 2026-10-19; see below).
 - At full 128 px the crop alone cuts the needle 47 → 0 (align) and 55 → 0.4 (insert), and the ring rim 23 → 0.2.
 - **The wrist camera never sees the needle shaft in Threading** (the handle fills the view); in Square it does see the nut rim (1056 vs 247 points).
@@ -26,7 +26,7 @@ Spot-checked by the main session: the 39 S1 tests pass in its venv; Adapt3R's `c
 - Data: depth is stored as uint16 mm, and back-projection in fp16 adds 0.35 mm median (max ~1 mm) error.
 - 96 npz clouds in §6 format are in `data/p2_clouds/`.
 
-### P3 · training cost (S2) → [experiments/E03_train_cost/REPORT.md](../experiments/E03_train_cost/REPORT.md)
+### P3 · training cost (S2) → [experiments/E03_train_cost/REPORT.md](../../experiments/E03_train_cost/REPORT.md)
 - Adapt3R + DP head on 100 Threading demos: 1.13 min/epoch, ~2.3 GB VRAM (3.1 GB at N=2048), 62 s per (failed) rollout, 1.12 GB per checkpoint. Data loading is not the bottleneck at 100 demos; untested at 1000 demos (34 GB on /mnt/d, 11 GB WSL RAM).
 - Environment fixes needed:
   - pin `mujoco==2.3.7`;
@@ -39,7 +39,7 @@ Spot-checked by the main session: the 39 S1 tests pass in its venv; Adapt3R's `c
   - 200 demos × 50 epochs: ~8.6 h.
 - Early-training loss was identical across N, consistent with P2.
 
-### D · realistic stereo depth (S3) → [experiments/E04_stereo_depth_probe/REPORT.md](../experiments/E04_stereo_depth_probe/REPORT.md)
+### D · realistic stereo depth (S3) → [experiments/E04_stereo_depth_probe/REPORT.md](../../experiments/E04_stereo_depth_probe/REPORT.md)
 - **SAPIEN 3.0.3 `StereoDepthSensor` runs natively on Windows on the RTX 4060** (CC 8.9), with two workarounds in our own code; ~75–100 ms per 720p frame. The CPU `ActiveLightSensor` is broken in SAPIEN 3.
 - Thin-structure survival is governed by **width in pixels** (S-curve: ≤4.5 px → 0–10 %, 6–7 px → ~50 %, ≥7.6 px → 76–94 %, matching the 7×7 matching window).
   - With D415-like settings, 1 mm is lost at 0.3–0.6 m; 2 mm survives only at 0.3 m (56 %).
@@ -57,7 +57,7 @@ Spot-checked by the main session: the 39 S1 tests pass in its venv; Adapt3R's `c
 
 Spot-checked by the main session against `table_robo3r_wq_px.csv` and `scurve_fit.csv`. The numbers below match the reports.
 
-### #3 Robo3R thin-structure stratified evaluation → [experiments/E05_robo3r_thin/REPORT.md](../experiments/E05_robo3r_thin/REPORT.md)
+### #3 Robo3R thin-structure stratified evaluation → [experiments/E05_robo3r_thin/REPORT.md](../../experiments/E05_robo3r_thin/REPORT.md)
 - **The test sets contain almost no 1.5 mm objects.** Objects sit at a median of 1.11 m with fx ≈ 382, so 1 px ≈ 2.9 mm. Physically <2 mm pixels are 0.04 % of object pixels; with occlusion slivers removed, 0.009 %, or 9.3k px in 16k images. Objects are blocky toys, cups and 1–2 cm cylinders; no wires, needles or small holes. **The 1.5 mm claim cannot be tested on the paper's own test set.**
 - **The paper's global metric reproduces** (6.4 mm vs the paper's 6 mm; π3 61.8 vs 61). But it is dominated by the table (82 % of valid pixels). Objects are 3.9 % of pixels, with L1 16.4 mm and a median 3D error of ~17 mm.
 - **By pixel width Robo3R degrades smoothly (no stereo-style cliff), from a centimetre-level baseline.**
@@ -68,7 +68,7 @@ Spot-checked by the main session against `table_robo3r_wq_px.csv` and `scurve_fi
 - Verdict: **the 1.5 mm claim is not supported quantitatively.**
 - Cost: <1 GPU-h, 0.27 s/image, 6 GB VRAM. Disk: ~31 GB, of which 6.6 GB of tar.gz can be deleted.
 
-### #4 Depth restoration / learned stereo on SAPIEN thin cylinders → [experiments/E06_depth_restore/REPORT.md](../experiments/E06_depth_restore/REPORT.md)
+### #4 Depth restoration / learned stereo on SAPIEN thin cylinders → [experiments/E06_depth_restore/REPORT.md](../../experiments/E06_depth_restore/REPORT.md)
 - Tested FoundationStereo (ViT-S/L, full and half resolution), SwinDRNet (DREDS), CDM (D435/D405 models), plus hole filling and smaller SGM windows. 84 frames, 6 diameters (0.5–8 mm).
 - **With active D415-like stereo, no model rescues structures under 6 px.**
   - Fraction of <6 px pixels within 5 mm: raw SGM 0.05, FS 0.02, CDM 0.06, SwinDRNet 0.02–0.04.
@@ -92,7 +92,7 @@ Spot-checked by the main session against `table_robo3r_wq_px.csv` and `scurve_fi
 - Slimmed the CDM checkpoints `cdm_d435.ckpt` / `cdm_d405.ckpt` to `{'state_dict'}` only (5.47 → 2.64 GB each). All 768 tensors were verified identical before replacing. The filename and load path are unchanged (`run_cdm.py` uses the `state_dict` branch).
 - D: free space went from 67 GB to 81 GB.
 
-### P2 erratum (2026-10-19) → [experiments/E02_mimicgen_audit/REPORT.md §8](../experiments/E02_mimicgen_audit/REPORT.md)
+### P2 erratum (2026-10-19) → [experiments/E02_mimicgen_audit/REPORT.md §8](../../experiments/E02_mimicgen_audit/REPORT.md)
 - Found while building the result viewer (`viz/`): on the silhouette of thin parts, a few pixels were labelled as the object (needle, ring rim) while their depth was the table behind it. Back-projected, they became "needle" points lying on the table. The cause is probably MSAA on the depth render but not on the segmentation render (not verified separately). Adapt3R never reads segmentation, so only our labels were wrong, not the clouds Adapt3R sees.
 - Fix: `audit.py` `clean_edge_labels` relabels object pixels that are ≥ 5 cm behind their nearest same-label neighbour as background. All 8 demos were re-run; points >15 cm from their part's main component dropped from 335 to 4.
 - Effect: raw needle / ring counts drop 2–18 %. The survivors of the hand-frame crop were mostly these table points, so the conclusion gets stronger: in align/insert the needle has **0** points after the crop (was 0.2–0.4 in the Adapt3R input, 5.2 / 3.8 at full 128 px). Square changes by < 4 %. The P4 recommendations are unchanged.

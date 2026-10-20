@@ -4,11 +4,11 @@
 
 | Branch | File | Coverage |
 |---|---|---|
-| A1 Robo3R and its dataset | [lit/A1_robo3r.md](lit/A1_robo3r.md) | Full paper, repo source, HF file listings |
-| A2 Does better geometry/depth improve manipulation | [lit/A2_geometry_depth.md](lit/A2_geometry_depth.md) | 23 papers, 2017–2026 |
-| B Point-cloud representation, downsampling, point budgets | [lit/B_pointcloud_sampling.md](lit/B_pointcloud_sampling.md) | About 25 papers, 2017–2026 |
-| C Coarse-to-fine / 3D zoom | [lit/C_coarse_to_fine.md](lit/C_coarse_to_fine.md) | 22 papers, 2021–2026 |
-| D 2D active vision, foveation, token budgets | [lit/D_active_foveation_tokens.md](lit/D_active_foveation_tokens.md) | 18 papers, 2022–2026 |
+| A1 Robo3R and its dataset | [lit/A1_robo3r.md](../../lit/A1_robo3r.md) | Full paper, repo source, HF file listings |
+| A2 Does better geometry/depth improve manipulation | [lit/A2_geometry_depth.md](../../lit/A2_geometry_depth.md) | 23 papers, 2017–2026 |
+| B Point-cloud representation, downsampling, point budgets | [lit/B_pointcloud_sampling.md](../../lit/B_pointcloud_sampling.md) | About 25 papers, 2017–2026 |
+| C Coarse-to-fine / 3D zoom | [lit/C_coarse_to_fine.md](../../lit/C_coarse_to_fine.md) | 22 papers, 2021–2026 |
+| D 2D active vision, foveation, token budgets | [lit/D_active_foveation_tokens.md](../../lit/D_active_foveation_tokens.md) | 18 papers, 2022–2026 |
 
 Items the main session re-checked against the source are marked ✔.
 

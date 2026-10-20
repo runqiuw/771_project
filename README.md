@@ -1,6 +1,6 @@
 # CS771 LoD point-sampling project
 
-Entry points: [docs/experiments.md](docs/experiments.md) (experiment index), [docs/RESULTS.md](docs/RESULTS.md), [docs/DECISIONS.md](docs/DECISIONS.md).
+Entry points: [docs/experiments.md](docs/experiments/README.md) (experiment index), [docs/RESULTS.md](docs/experiments/RESULTS.md), [docs/DECISIONS.md](docs/idea_exploration/DECISIONS.md).
 Interactive result viewer (local site, E01–E06): [viz/README.md](viz/README.md).
 
 ```

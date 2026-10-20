@@ -1,6 +1,6 @@
 # P1 合成场景采样研究：报告（S1）
 
-2026-10-15 · 执行会话 S1 · 按 [PRELIM_PLAN.md](../../docs/PRELIM_PLAN.md) §5 S1
+2026-10-15 · 执行会话 S1 · 按 [PRELIM_PLAN.md](../../docs/experiments/PRELIM_PLAN.md) §5 S1
 所有数字的完整表格见 [tables.md](tables.md)（由 `experiments/E01_synthetic_sampling/analyze.py` 自动生成）。
 
 ## 1. 做了什么
