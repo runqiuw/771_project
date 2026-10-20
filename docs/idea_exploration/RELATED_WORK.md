@@ -1,6 +1,8 @@
 # Related work：已有工作具体覆盖了什么
 
-整理日期：2026-10-19。关联：[研究思路](IDEAS.md) · [Gap 与机会](GAPS.md)。
+**类型：现状** · 最后更新：2026-10-19 · 关联：[研究思路](IDEAS.md) · [Gap 与机会](GAPS.md) · 深读笔记 [lit/](../lit/README.md) · 2026-10-15 的旧综述 [history/LITERATURE](history/LITERATURE.md)、[history/LIT_REVIEW](history/LIT_REVIEW.md)。
+
+**当前结论**：任务/动作驱动的局部采样（FlowRAM）、主动或 foveated 注视（EyeRobot 2.0、FoveaVLA）、学习观察位置（Observe Then Act）、直接双目特征（StereoPolicy）都已有直接前作；"精细"在多数前作中仍是厘米级间隙或定性描述。我们能补的是可度量的精度条件与更公平的对照，而不是宽泛的"首次"。
 
 范围：保留与讨论中的表示、信息分配、预测和 sensing 直接相关的工作，不追求通用机器人文献大全。不同任务的成功率不能横向当作排行榜。
 
@@ -15,13 +17,15 @@
 | 问题 | 优先阅读 | 直接关系与边界 |
 |---|---|---|
 | 重建是否解决操作相关几何失真 | Robo3R；StereoPolicy | 前者是 motivation 来源；后者比较显式深度与直接双目特征 |
-| 采样和编码顺序是否影响信息保留 | Ren et al.；Point Cloud Matters；Adapt3R | 是 LoD 的直接对照来源，不自动证明精细容差任务有效 |
+| 采样和编码顺序是否影响信息保留 | Ren et al.；Point Cloud Matters；Adapt3R；Attention-DP3；Fourier-IL / R3D（见 lit/B） | 是 LoD 的直接对照来源，不自动证明精细容差任务有效 |
+| 按动作需求收窄 3D 感知范围 | FlowRAM | 与"按动作需求分配几何细节"最接近的先例 |
 | 如何局部细化 | RVT-2；ActiveVLA | 已有几何上的聚焦，不等于新测量 |
 | 从 sensor 直接到可用特征 | StereoVLA；StereoPolicy | “不先生成点云”已有先例 |
 | 按语义还是动作需求选信息 | AFP；MWM；FocusVLA；GridS | 分别改变监督、预测目标、attention 传播、特征采样 |
 | 时序、不确定性和空间选择 | AHEAD | 已直接组合多个想法；重点是动态物体和延迟 |
 | 接触操作需要什么表示 | ContactWorld；OmniVTA | 提供 WM 中的受控表示比较和接触预测方法 |
-| 缺信息时如何重新 sensing | AVR；MS-MEM | 视角/变焦或操作解遮挡；任务目标各有范围 |
+| 缺信息时如何重新 sensing | AVR；EyeRobot 2.0；FoveaVLA；Observe Then Act；MS-MEM | 视角/变焦/虚拟注视或操作解遮挡；任务目标各有范围 |
+| 精细操作是否必须精细视觉 | InsertAnything | 用目标位姿 + 指尖力完成小间隙插入；控制与反馈能替代部分视觉精度 |
 | 感知动作本身的预测 | AW4RE | 方法相关，但实验不属于精细 manipulation |
 | 表示如何接入 VLA/WAM | GeoVLA；Spatial Grafting；DreamZero | 说明接口和预测路线；暂不作为本项目主攻方向 |
 
@@ -63,6 +67,22 @@ Robo3R 的背景可按两组理解：VGGT/π3/MapAnything 等提供前馈重建�
 - Adapt3R 用特征空间采样组织点云信息；已有点数消融趋于平坦，但我们观察到默认 Threading 管线在采样前就损失关键部件。因此“点数曲线平”不直接证明细节无用。
 - Hybrid FPS 等曲率/密度启发式是先例；原分析指出其采样贡献的独立消融有限。它与我们部分几何权重重叠，不能据此否定整个资源分配问题，也不应忽略其已有实现。
 - **状态**：沿用已有文献核查；不在此重复通用点云压缩论文列表。
+- **本地代码事实**（`third_party/Adapt3R`，2026-10-19 核对）：默认 `hand_frame: true`、`xyz_proj_type: nerf`；先在完整 RGB 上提 CLIP layer1 + FPN 特征，再裁剪并把被裁点的特征置零（`adapt3r.py:171-218`）。因此保留下来的点的图像特征仍可能携带被裁部件的信息。
+
+### Attention-DP3 — Spatially Object-aware 3D Diffusion Policy via Geometry-aligned Attentional Conditioning
+
+- **来源**：[论文](https://arxiv.org/abs/2609.13318)，2026-09-10；arXiv comment 注明 ECCV 2026。
+- **做什么**：Grounding DINO + SAM2 文本 mask 投到 3D 点，附加 targetness、目标内显著性、backgroundness 三个逐点通道，经编码后 FiLM 条件化 DP3。**点集与坐标不变。**
+- **证据**：MetaWorld 0.669 → 0.726，实物 SO101 0.52 → 0.73（作者报告）。
+- **关系/状态**：与我们的 `w_task` 用同一信号，但用于条件化而非分配，是"用 mask 做条件 vs 把点数花在 mask 上"的天然对照。全文核实（[history/LITERATURE §2](history/LITERATURE.md)）。
+
+### FlowRAM（完整标题进入正式引用前再核）
+
+- **来源**：[论文](https://arxiv.org/abs/2506.16201)，CVPR 2025。
+- **做什么**：Dynamic Radius Schedule 在生成过程中把点云感知范围从全场景逐步收窄到预测末端/任务区域。
+- **证据**：作者报告在高精度 RLBench 任务上约 +12%。
+- **边界**：RLBench 的"高精度"未给出 mm 级容差；收窄范围与其他模块的贡献需看原文消融。
+- **关系/状态**：最接近"按动作需求分配几何细节"的先例，G1/G2 不能再把这一宽泛想法当空白。仅摘要/正文由检索 agent 阅读，未逐表核对。
 
 ### RVT-2 与 ActiveVLA：局部聚焦已有实现
 
@@ -87,7 +107,8 @@ Robo3R 的背景可按两组理解：VGGT/π3/MapAnything 等提供前馈重建�
 - **来源**：[论文，2026-05 首发](https://arxiv.org/abs/2605.09989)；[全文](https://arxiv.org/html/2605.09989)；[repo 记录](../lit/A2_geometry_depth.md)。
 - **做什么**：让操作策略使用双目感知特征，减少显式深度估计再转成点云带来的中间瓶颈。
 - **关键点**：双目观测中对操作有用的信息，未必需要先压成单一确定深度图。
-- **证据**：repo 原文核查记录 ToolHang 上 3D Diffuser Actor 的 GT depth 84% 与 FoundationStereo depth 28%，StereoPolicy 59%。这是同篇设置中的比较，不是跨论文排行榜。
+- **证据**：仿真 ToolHang（100 demos，3 seeds）：StereoPolicy-DP 94 ± 1.9；RGBD-3DDA 用仿真完美深度 84 ± 1.6；FoundationStereo 深度 + 3DDA 28 ± 2.8（Table 2/3；FS 一行只在较新版本中）。真机 5 任务平均 StereoPolicy 59%（Table 1），是另一组实验。均为同篇比较，不是跨论文排行榜。
+- **注意**：94 与 84 的策略头不同（DP vs 3DDA）；84→28 可能部分来自"完美深度上训练、FS 深度上测试"的不一致（[lit/A2 §C-1](../lit/A2_geometry_depth.md)）。延迟：FS 深度路线约 1008 ms，StereoPolicy 约 698 ms（Table 3）。
 - **边界**：GT→预测深度差距说明该设置对深度误差敏感；不能单独区分全部感知/训练分布因素，也不能证明 latent 在所有任务优于几何。
 - **关系/状态**：直接回应“管线步骤是否过多”；全文与已有核查可追溯，数值沿用对应 repo 版本记录。
 
@@ -202,19 +223,50 @@ Robo3R 的背景可按两组理解：VGGT/π3/MapAnything 等提供前馈重建�
 - **边界**：主要目标是货架场景理解/建图，不是精细装配成功率。地图信息增益不自动等于控制收益。
 - **关系/状态**：主动获取缺失信息的直接机制参考；摘要与动作选择部分核实。
 
+### EyeRobot 2.0 — Active Gaze for Precise Manipulation without Wrist Cameras
+
+- **来源**：[论文](https://arxiv.org/abs/2610.03710)，2026-10-02。
+- **做什么**：静态双目相机（1600×1200），通过 warping 合成"注视"视图，没有物理移动的相机；中心裁剪金字塔经冻结 DINOv3，动作在注视相对坐标系中表示；注视用 RL 训练。
+- **证据**：去掉裁剪金字塔，实物 66.5 → 46.5%；抓取物遮挡腕部相机时 48% vs 22%（ego + wrist）。
+- **边界**：基线在 256 px 训练，增益与输入分辨率混杂；未给 token 预算。
+- **关系/状态**：主动/foveated 感知的最新直接竞争者，也是"替代腕部相机"的反方论点。摘要 + 部分全文核实（[lit/D](../lit/D_active_foveation_tokens.md)）。
+
+### FoveaVLA — Foveation Actions Replace the Wrist Camera in VLAs
+
+- **来源**：[论文](https://arxiv.org/abs/2610.20064)，2026-10-14。
+- **做什么**：π0.5 在输出每段动作时预测下一交互区域，从全分辨率 RGB + 深度裁剪局部图像并加入输入。
+- **证据**：实物单相机 70.8%、双相机 77.1%，带腕部相机的 π0.5 为 52.1%（作者报告）。
+- **边界**：读取的是原图中已有的高分辨率信息，不是获得新观测；token 预算是否固定不明，可能是增加 token。注视从动作块中学习，不需要 RL。
+- **关系/状态**：动作相关的视觉资源分配的直接前作。摘要核实。
+
+### Observe Then Act — Asynchronous Active Vision-Action Model
+
+- **来源**：[论文](https://arxiv.org/abs/2409.14891)，v1 2024-09，v3 2025-02。
+- **做什么**：在 RLBench 上把 next-best-view 相机策略与夹爪策略联合训练。
+- **关系/状态**：学习"看哪里再操作"的直接先例。仅检索 agent 阅读，未逐表核对。
+
 ### AW4RE — Active World-Model with 4D-informed Retrieval for Exploration and Awareness
 
-- **来源**：[论文](https://arxiv.org/html/2604.16733)，2026-04-17；[作者项目](https://www.kavai.world/)，ICLR 2026 World Models workshop。
+- **来源**：[论文](https://arxiv.org/html/2604.16733)，2026-04-17；[作者项目](https://www.kavai.world/)。发表状态待定：arXiv comments 写 "submitted to" ICLR 2026 World Models workshop，作者页标注 ICLR workshop；两者分开记录，未找到正式录用信息。
 - **做什么**：给定历史和候选 sensing action，检索时空证据、构造局部几何支持并生成补全，预测该相机配置下的观测。
 - **关键点**：显式建模“如何观察”对未来观测的影响，并区分证据支持与生成补全。
 - **证据**：主要在 Waymo 数据上检验视角、尺度、时间跨度和稀疏支持下的生成一致性。
 - **边界**：没有证明精细 manipulation 的闭环收益；不能充当解决同一操作任务的论文。
 - **关系/状态**：方法层参考，用于避免把“WM 预测 sensing action”误当空白；原文方法与实验范围核实。
 
+### InsertAnything — 力反馈插入（替代路径的例子）
+
+- **来源**：[论文](https://arxiv.org/abs/2609.24511)，2026-09。
+- **做什么**：sim-to-real 插孔 RL，策略输入为目标位姿与紧凑的三维指尖力反馈。
+- **证据**：多种孔型下名义最小间隙 0.02 mm；在孔位估计有误差时提高成功率、降低峰值接触力（摘要）。
+- **边界**：不是"只靠力"——使用（带误差的）目标位姿；预抓取、目标参考标定、预插入设置需看全文。
+- **关系/状态**：说明控制与接触反馈能替代一部分视觉精度要求，不说明任务几何信息不需要。摘要核实。
+
 ## 7. 其他路线如何保留而不制造噪音
 
 - 点云、voxel、Gaussian、视频和 latent 保持为表示选择，不因本次读了 WM 就删除显式几何路线。
-- Gaussian/时序记忆以及其他精细触觉策略，若只在讨论中提到名称、尚无足够方法与实验核查，不在这里写成已确定优势。后续只有会改变候选方向判断时再补卡片。
+- Gaussian/时序记忆以及其他精细触觉策略，若只在讨论中提到名称、尚无足够方法与实验核查，不在这里写成已确定优势。后续只有会改变候选方向判断时再补卡片。已核实摘要的一例：GaussMemory（[2608.14986](https://arxiv.org/abs/2608.14986)）用任务驱动的 3DGS 场景记忆服务长时程任务，不涉及测量精度。
+- **待核实的经典路线**（凭记忆列出，尚未打开原文，不可引用）：visual servoing（闭环修正相对误差，不需要绝对几何）；关键点/关系表示（kPAM）；基于模型的位姿跟踪（FoundationPose）；带柔顺控制的装配（Factory / IndustReal / AutoMate）。它们直接关系到"是否必须精确几何"和"控制能吸收多少感知误差"，进入正式写作前需逐篇核实。
 - 早期方法可解释机制或作为 baseline 来源；2021 年的单个成功/失败不能证明 2026 年仍存在同样 gap。
 - 透明/反光深度恢复等更完整背景见 [A2](../lit/A2_geometry_depth.md)。它们与一般细结构、接触容差的关系必须逐项解释。
 
@@ -226,3 +278,6 @@ Robo3R 的背景可按两组理解：VGGT/π3/MapAnything 等提供前馈重建�
 4. AHEAD 已覆盖部分时空预测预算组合，研究机会应写成具体改进方向。
 5. ContactWorld 支持表示重要性，但不证明几何精度越高一定越好，也不证明点云普遍优于所有 latent。
 6. “语义监督”“动作损失训练”“动作查询 attention”“候选动作的信息价值”分别标注，避免都叫 action-conditioned 后丢失关键区别。
+7. 2026-10-19：StereoPolicy 的 59% 是真机 5 任务平均，不是 ToolHang；ToolHang 上 StereoPolicy-DP 为 94%。此前与 84/28 并列为同一设置是错误的（[reviews/01](reviews/2026-10-19_01_claude_review.md)）。
+8. 2026-10-19：AW4RE 的 workshop 状态改为"待定"（投稿 vs 收录分开记录）。
+9. 2026-10-19：补入 EyeRobot 2.0、FoveaVLA、Attention-DP3（2026-10-15 已在旧综述核实，此前漏收）和 FlowRAM、Observe Then Act、InsertAnything。

@@ -1,5 +1,8 @@
 # Results log
 
+**Type: log** (append-only; corrections go in a new dated entry, as with the P2 erratum below).
+
+
 Main-session summary of the experiment results. Details live in each `experiments/E0x_*/REPORT.md`.
 
 ## 2026-10-15 · Preliminary studies P1 / P2 / P3 / D (laptop, RTX 4060 8 GB)

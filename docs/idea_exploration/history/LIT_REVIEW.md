@@ -1,5 +1,8 @@
 # Literature review, round 2: what each branch claimed, whether the evidence supports it, and what's still open
 
+> **类型：冻结**（2026-10-15 原文，2026-10-19 移入 history/，正文未改）。其中仍有效的结论已并入现状文档：[lit/README](../../lit/README.md)（各分支结论）、[experiments/README](../../experiments/README.md)（建议复现的结果）。这里的“没人做过”类判断以现状文档为准。
+
+
 2026-10-15 · Combined by the main session. Detailed reports for the five branches are in `lit/`. The criterion throughout is RW's: **someone having done it does not mean they solved it.** For each work we ask what it claims, whether the experiments support that claim, and what its limitations are.
 
 | Branch | File | Coverage |

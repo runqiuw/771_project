@@ -1,5 +1,7 @@
 # Experiment index
 
+**Type: living.** This folder holds experiment *management* (index, results log, plans). Code, REPORTs and figures are in the top-level [../../experiments/](../../experiments/). Results log: [RESULTS.md](RESULTS.md) (append-only). Original P1–P5 plan: [PRELIM_PLAN.md](PRELIM_PLAN.md) (frozen).
+
 One row per experiment. Phase / status live here, not in the directory tree. Code + REPORT + figures + small tables are in `experiments/<ID>/`; big outputs (logs, checkpoints, npz) are in `runs/<ID>/` (gitignored).
 
 | ID | Question | Phase | Status | Conclusion (see REPORT) | Env | Old name |
@@ -12,3 +14,19 @@ One row per experiment. Phase / status live here, not in the directory tree. Cod
 | E06_depth_restore | Can depth-restoration models recover thin cylinders? | prelim | done | No model rescues <6 px under active stereo; background-filling gets worse; only passive stereo + FoundationStereo works | `envs/r4_torch`, `envs/sapien` | r4 |
 
 New experiment: copy `experiments/_template/`, take the next ID, add a row.
+
+## Candidate experiments (not approved; anything over ~24 GPU-h or ~8 h on the laptop needs RW first)
+
+From the 2026-10-19 reviews ([../idea_exploration/reviews/](../idea_exploration/reviews/README.md)) and the 2026-10-15 lit review. Each is a diagnostic, not a decision rule; how to read the results is in [GAPS §11](../idea_exploration/GAPS.md).
+
+| Candidate | Question | Notes / cost |
+|---|---|---|
+| E01 same-quota thin ablation | Does the thin term help beyond the mask, at the same mask and the same object quota? | Offline, existing E01 code, CPU minutes |
+| P4 minimal (Threading + Square) | Default vs hand crop off / full-res cloud; uniform N sweep | The P4 of [PRELIM_PLAN](PRELIM_PLAN.md); also the mid-term's required trained comparison. Cost must be re-estimated per config (E03's ~8.7 h covers three specific Threading runs only) |
+| Image-channel ablation | How much task information reaches the policy through image features rather than geometry points? | Adapt3R `do_image` off, or mask the needle pixels before the backbone; rides on P4 |
+| GT-state reference | Is there perception headroom? | Only informative if the GT-state policy itself trains well; not an automatic upper bound |
+| Encoder factor | Do frequency scale / normalization change the point-count curve? | Default is already NeRF encoding in the hand frame; vary its scale, not its presence |
+| P5 inference probe | Which inputs does a trained policy depend on? | Needs P4 models; meaningless in the default pipeline (critical points are already 0) |
+| Depth degradation | Does E04-style stereo loss matter in the policy loop? | Apply the E04 S-curve as a degradation model to MuJoCo depth, or port the task to ManiSkill3; SAPIEN stereo is not available inside MimicGen |
+| Tolerance knob | How does success change with clearance? | Shrink the hole and filter replayed demos (plan in [lit/D](../lit/D_active_foveation_tokens.md)); changes the data distribution |
+| Lit reproductions | RVT-2 checkpoint on insert peg; LFA ThreadNeedle with centre/random/oracle gaze; Ren category sampling | From [history/LIT_REVIEW §3](../idea_exploration/history/LIT_REVIEW.md); #3 and #4 there became E05 / E06 |

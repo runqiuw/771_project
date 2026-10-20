@@ -1,6 +1,17 @@
 # Decisions log
 
+**类型：日志**（只追加，不改写旧行）。记录决策和会改变判断的变化：日期、变化、原因、证据链接。当前判断看 [IDEAS](IDEAS.md) / [GAPS](GAPS.md)；评审过程看 [reviews/](reviews/README.md)。实验结果另记在 [../experiments/RESULTS.md](../experiments/RESULTS.md)。
+
 | Date | Decision | Why | Consequence |
 |---|---|---|---|
 | 2026-10-15 | Route A (allocating the representation budget, algorithm only) will be **simulation-only**; a real robot is needed only if we take Route B (sensor / active measurement). | RW: without a sensor component, sim results are enough for the paper. | Must pre-empt the "sim depth is perfect" critique: realistic depth simulation or noise/dropout models, more than one benchmark, claims framed as budget allocation rather than "solving real thin wires". |
 | 2026-10-15 | Hybrid FPS (ICIRA 2025) treated as a weak precedent, cited only. | Full text read: hand-set curvature/density-weighted FPS mix, 9 MetaWorld tasks, sampler not ablated. | No change to the plan. |
+| 2026-10-19 | 根本目标明确为"支持精细操作的有效表示"，不绑定点云或重建。 | RW 对原始 motivation 和表示选择的澄清。 | IDEAS §1。 |
+| 2026-10-19 | 保留 LoD，但区分采样保留、重建改进和新增测量三种干预。 | 讨论及 E01/E02/E04/E06 的不同失效机制。 | IDEAS §2。 |
+| 2026-10-19 | 暂不提前收敛研究问题；已有方法也可成为改进对象。 | RW 明确要求。 | GAPS 保留 G1–G6。 |
+| 2026-10-19 | 将时间、不确定性和主动 sensing 与 WM 一并纳入探索。 | AHEAD、MWM、OmniVTA、ContactWorld 等。 | GAPS G4–G6。 |
+| 2026-10-19 | 旧文献综述中"没人做过"类判断降级为检索范围内的结论。 | 新工作已覆盖动作引导采样、时空分配等部分组合。 | GAPS §2、§12。 |
+| 2026-10-19 | docs 重组为 idea_exploration/、experiments/、lit/；ANALYSIS、LITERATURE、LIT_REVIEW 冻结进 history/。 | RW 要求整理文档；现状/日志/冻结三类分开维护。 | [../README.md](../README.md)。 |
+| 2026-10-19 | 采纳三轮评审的共识：局部几何损失已有证据，但未证明它是失败主因，也未证明我们的分配规则优于简单方法；几何点保留率≠任务信息量（Adapt3R 图像特征通道）。 | [reviews/01–03](reviews/README.md)，代码与数字已核对。 | IDEAS 开头"当前结论"、§4；GAPS G1、§11。 |
+| 2026-10-19 | 方法可以发散，但当前任务的失败环节要先用受控实验收敛。 | 评审 02 §二.3。 | GAPS §11；experiments/README 候选实验。 |
+| 2026-10-19 | RELATED_WORK 更正：StereoPolicy ToolHang 为 94%（59% 是真机平均）；补入 EyeRobot 2.0、FoveaVLA、Attention-DP3、FlowRAM、Observe Then Act、InsertAnything。 | 评审 01 附录的逐篇核查。 | RELATED_WORK §3、§4、§6、§8。 |

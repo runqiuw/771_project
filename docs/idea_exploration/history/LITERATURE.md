@@ -1,5 +1,8 @@
 # Literature check: LoD / non-uniform point sampling for manipulation policies
 
+> **类型：冻结**（2026-10-15 原文，2026-10-19 移入 history/，正文未改）。其中仍有效的结论已并入现状文档：[RELATED_WORK](../RELATED_WORK.md)（Attention-DP3、EyeRobot 2.0、FoveaVLA、GaussMemory 等卡片）。这里的“没人做过”类判断以现状文档为准。
+
+
 Date: 2026-10-15 · Task: HANDOFF §9 item 1 · Searcher: Claude Code (for RW)
 
 **Status legend**
