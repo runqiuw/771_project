@@ -23,3 +23,6 @@ __pycache__/
 # local reference docs (contain third-party PDFs)
 docs/Initial_document/
 *.npy
+
+# visualisation site: generated data
+viz/site/data/

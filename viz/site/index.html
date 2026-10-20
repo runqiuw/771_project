@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CS771 LoD 点采样 · 前期实验结果查看器</title>
+<link rel="stylesheet" href="css/style.css">
+<script>/* error log for self-tests: window.__errs */
+window.__errs = [];
+addEventListener('error', e => __errs.push(String(e.message)));
+addEventListener('unhandledrejection', e => __errs.push('rej: ' + e.reason));
+const _ce = console.error; console.error = (...a) => { __errs.push(a.join(' ')); _ce.apply(console, a); };</script>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <h1>CS771 LoD 点采样 · 前期实验结果查看器</h1>
+  <p class="sub">本地站点，数据由 <code>viz/build_data.py</code> 从 <code>experiments/E01–E06</code> 和 <code>runs/</code>、<code>data/</code> 生成。每页上半部分是结论图，下半部分是原始数据查看器。</p>
+  <nav id="tabs"></nav>
+</header>
+<main id="main"></main>
+<footer>数字与各实验目录下的 REPORT.md 一致；对不上的地方见 viz/README.md「已知问题」。</footer>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

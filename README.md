@@ -1,10 +1,12 @@
 # CS771 LoD point-sampling project
 
 Entry points: [docs/experiments.md](docs/experiments.md) (experiment index), [docs/RESULTS.md](docs/RESULTS.md), [docs/DECISIONS.md](docs/DECISIONS.md).
+Interactive result viewer (local site, E01–E06): [viz/README.md](viz/README.md).
 
 ```
 docs/          plans, decisions, results log, literature (docs/lit/)
 src/lodsampling/   reusable sampler library (tests in tests/)
+viz/           local interactive result viewer (build_data.py -> site/data, gitignored)
 experiments/E0x_*/ one folder per experiment: scripts, README/REPORT, figures, small csv
 runs/<ID>/     big outputs: logs, checkpoints, npz (gitignored)
 scripts/setup/ environment install / download scripts
