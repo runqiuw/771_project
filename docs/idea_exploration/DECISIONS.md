@@ -16,3 +16,4 @@
 | 2026-10-19 | 方法可以发散，但当前任务的失败环节要先用受控实验收敛。 | 评审 02 §二.3。 | GAPS §11；experiments/README 候选实验。 |
 | 2026-10-19 | RELATED_WORK 更正：StereoPolicy ToolHang 为 94%（59% 是真机平均）；补入 EyeRobot 2.0、FoveaVLA、Attention-DP3、FlowRAM、Observe Then Act、InsertAnything。 | 评审 01 附录的逐篇核查。 | RELATED_WORK §3、§4、§6、§8。 |
 | 2026-10-20 | 并入 2026-10-20 的独立 VLA 文献检索：冻结摘要存为 lit/E；采纳"接近 / 接触前对齐 / 接触"阶段轴，感知改进的评测终点优先放在接触前对齐；示范噪声列为策略失败的候选解释。未采纳其方法主线（VLA 内 2D token 分配），因与算力约束冲突且撞车风险高。 | 检索覆盖了本 repo 缺的 VLA 与真机精密任务文献；本 repo 只核过 MetaFine、Blind Precise Assembly 两篇摘要。 | [lit/E](../lit/E_vla_fine_geometry.md)；RELATED_WORK §9–§10；GAPS §3 阶段轴、§11 第 7 条；experiments/README 新增四个候选。 |
+| 2026-10-21 | 评测终点调整：入射平面不再放在孔口外（示范在接触前不对准，Threading 偏移 p50 12.2 mm），改为 ε ≤ 0 或首次接触位置，并保留成功率与失败阶段。方法主线确认为交互点锚定；kNN 细结构项不作为独立贡献。核心开放问题改为“不用特权标签时 mask / 锚点从哪来”。 | E09（示范审计）、E10（DP3 默认 1024 覆盖 0.17–0.21，mask 感知分配 1.00，tool-tip+goal 0.92–0.98，thin 项同配额 Δ≈0）、F_flowram（区域跟随夹爪）。 | experiments/README、RESULTS；RW 计划文档需相应更新（未改）。 |

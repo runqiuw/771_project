@@ -139,3 +139,18 @@ Anchored samplers use an 8 cm ball and a 50 % global quota (plus 4 / 2 cm balls 
 - **Adapt3R input:** Threading still has 0 critical points after the grasp. Square transport tip+goal 0.99 vs now+goal 0.93.
 - **Cost:** 28 min CPU evaluation + ~1 min WSL rendering; 33 MB in `runs/E08_tool_tip_anchor/`. No library changes.
 
+## 2026-10-21 · E09 demo audit (no training) → [experiments/E09_demo_audit/REPORT.md](../../experiments/E09_demo_audit/REPORT.md)
+
+- **The demos are not aligned before contact.** Threading D1, 1000 demos, entry plane 1 mm outside the ring: reach 0.996; inside the 3 / 1 / 0.5 mm box 0.036 / 0.003 / 0.000; worst-axis offset p50 12.2 mm, p90 22.7 mm (hole half-width 8 mm). The tip lands on the ring face and slides in (p50 2 crossings, 25 frames from first contact to through; 0.4 % pass without touching).
+- Plane at the ring face: 31 % inside 3 mm; 2 mm inside the opening: 73 %. Offsets are not explained by grasp or tripod pose (|r| < 0.13); two clusters, probably MimicGen source segments.
+- Needle slip in the grasp after lift: p50 8.8 mm, p90 26 mm, settles ~1.75 s after lift; 42 % > 10 mm.
+- Square D1: clearance 6.75 mm per side (hole 45.5, peg 32 mm); inside 3 mm 0.066; 58 % reach the bottom without contact.
+- Implication: a pre-contact endpoint needs ε ≤ 0 or demos precise before contact. New code: `lodsampling.entry_plane` (5 tests).
+
+## 2026-10-21 · E10 baseline-pipeline survival + fixed-budget allocation (no training) → [experiments/E10_baseline_survival/REPORT.md](../../experiments/E10_baseline_survival/REPORT.md)
+
+- **DP3 default (Adapt3R `encoder=dp3`: loose world box + xyz-FPS) at 1024 keeps coverage 0.18–0.21 (Threading) / 0.17–0.19 (Square)**: 0.3–0.4 samples on the needle tip, 2.4–3.1 on the ring rim. iDP3 default (5 mm voxel + uniform, 4096, no crop): 0.41–0.44 / 0.49–0.53.
+- Any mask-aware allocation reaches 1.00 at N = 512. Mask-free tool-tip+goal anchor: 0.92–0.98 after the grasp (0.59–0.76 in reach). EE-centred and FlowRAM-like ball-only allocations ≈ FPS on Threading (0.06–0.24).
+- Thin (kNN linearity) term at equal mask and quota: Δ ≈ 0 when the quota suffices; +0.15 on Threading only when the quota is starved (q40/512); −0.04 on Square. E01's mask_fps ≥ hierarchical was a quota effect.
+- E04/E06 D415 S-curve degradation is mild here: parts are 12–15 px at fx 920; ceilings 0.82–0.92 in Threading insert at 640–1280 px; ranking unchanged.
+- Implication: the baseline loses ~80 % of the critical surface to sampling, not the sensor. The open question is where the mask/anchor comes from without privileged labels. New code: `lodsampling.baselines`, `lodsampling.degrade` (suite 57/57).

@@ -12,6 +12,7 @@
 | C | [C_coarse_to_fine.md](C_coarse_to_fine.md) | 2026-10-15 | 粗到细 / 3D zoom，22 篇 | zoom 只在多任务平均上消融过；3D zoom 方法都是关键帧 + 规划器，只重渲染已有点云 |
 | D | [D_active_foveation_tokens.md](D_active_foveation_tokens.md) | 2026-10-15 | 2D 主动视觉、foveation、token 预算，18 篇 | 同预算比较多数只赢 uniform/剪枝基线（GridS 在 LIBERO 上已有超过 dense 的结果，见 RELATED_WORK §4）；LFA ThreadNeedle 单侧间隙 5 mm；EyeRobot 2.0 无物理移动相机，增益与分辨率混杂 |
 | E | [E_vla_fine_geometry.md](E_vla_fine_geometry.md) | 2026-10-20 | VLA 精细操作的几何保真、真机精密任务、基准（独立检索的冻结摘要，本 repo 只核过两篇摘要） | VLA 几何注入多只在饱和基准上验证；接触前对齐是"看清"的主战场，接触阶段转向本体感知/力/触觉；入射平面评测协议与局部相对位姿探针可借用 |
+| F | [F_flowram.md](F_flowram.md) | 2026-10-21 | FlowRAM 全文精读 | 区域中心是生成中的下一关键帧末端位置（跟夹爪，不跟工具尖端）；关键帧 + BiRRT 开环；无 mm 级容差；DRS 只在 10 任务集上消融 |
 
 已知需要按 RELATED_WORK 更正的地方：StereoPolicy 的 ToolHang 数字以 RELATED_WORK §3 为准（StereoPolicy-DP 94%，59% 是真机平均）。
 
