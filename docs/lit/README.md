@@ -11,6 +11,7 @@
 | B | [B_pointcloud_sampling.md](B_pointcloud_sampling.md) | 2026-10-15 | 点云表示、降采样、点预算，约 25 篇 | 没有点数消融用到精密任务；xyz-FPS 下点放在哪里影响很大（Ren 97.6 vs 61.4）；曲线平还是升取决于设置与编码器（Fourier-IL、R3D） |
 | C | [C_coarse_to_fine.md](C_coarse_to_fine.md) | 2026-10-15 | 粗到细 / 3D zoom，22 篇 | zoom 只在多任务平均上消融过；3D zoom 方法都是关键帧 + 规划器，只重渲染已有点云 |
 | D | [D_active_foveation_tokens.md](D_active_foveation_tokens.md) | 2026-10-15 | 2D 主动视觉、foveation、token 预算，18 篇 | 同预算比较多数只赢 uniform/剪枝基线（GridS 在 LIBERO 上已有超过 dense 的结果，见 RELATED_WORK §4）；LFA ThreadNeedle 单侧间隙 5 mm；EyeRobot 2.0 无物理移动相机，增益与分辨率混杂 |
+| E | [E_vla_fine_geometry.md](E_vla_fine_geometry.md) | 2026-10-20 | VLA 精细操作的几何保真、真机精密任务、基准（独立检索的冻结摘要，本 repo 只核过两篇摘要） | VLA 几何注入多只在饱和基准上验证；接触前对齐是"看清"的主战场，接触阶段转向本体感知/力/触觉；入射平面评测协议与局部相对位姿探针可借用 |
 
 已知需要按 RELATED_WORK 更正的地方：StereoPolicy 的 ToolHang 数字以 RELATED_WORK §3 为准（StereoPolicy-DP 94%，59% 是真机平均）。
 

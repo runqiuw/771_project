@@ -15,3 +15,4 @@
 | 2026-10-19 | 采纳三轮评审的共识：局部几何损失已有证据，但未证明它是失败主因，也未证明我们的分配规则优于简单方法；几何点保留率≠任务信息量（Adapt3R 图像特征通道）。 | [reviews/01–03](reviews/README.md)，代码与数字已核对。 | IDEAS 开头"当前结论"、§4；GAPS G1、§11。 |
 | 2026-10-19 | 方法可以发散，但当前任务的失败环节要先用受控实验收敛。 | 评审 02 §二.3。 | GAPS §11；experiments/README 候选实验。 |
 | 2026-10-19 | RELATED_WORK 更正：StereoPolicy ToolHang 为 94%（59% 是真机平均）；补入 EyeRobot 2.0、FoveaVLA、Attention-DP3、FlowRAM、Observe Then Act、InsertAnything。 | 评审 01 附录的逐篇核查。 | RELATED_WORK §3、§4、§6、§8。 |
+| 2026-10-20 | 并入 2026-10-20 的独立 VLA 文献检索：冻结摘要存为 lit/E；采纳"接近 / 接触前对齐 / 接触"阶段轴，感知改进的评测终点优先放在接触前对齐；示范噪声列为策略失败的候选解释。未采纳其方法主线（VLA 内 2D token 分配），因与算力约束冲突且撞车风险高。 | 检索覆盖了本 repo 缺的 VLA 与真机精密任务文献；本 repo 只核过 MetaFine、Blind Precise Assembly 两篇摘要。 | [lit/E](../lit/E_vla_fine_geometry.md)；RELATED_WORK §9–§10；GAPS §3 阶段轴、§11 第 7 条；experiments/README 新增四个候选。 |

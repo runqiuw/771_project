@@ -32,3 +32,12 @@ From the 2026-10-19 reviews ([../idea_exploration/reviews/](../idea_exploration/
 | Depth degradation | Does E04-style stereo loss matter in the policy loop? | Apply the E04 S-curve as a degradation model to MuJoCo depth, or port the task to ManiSkill3; SAPIEN stereo is not available inside MimicGen |
 | Tolerance knob | How does success change with clearance? | Shrink the hole and filter replayed demos (plan in [lit/D](../lit/D_active_foveation_tokens.md)); changes the data distribution |
 | Lit reproductions | RVT-2 checkpoint on insert peg; LFA ThreadNeedle with centre/random/oracle gaze; Ren category sampling | From [history/LIT_REVIEW §3](../idea_exploration/history/LIT_REVIEW.md); #3 and #4 there became E05 / E06 |
+
+Added 2026-10-20 from the independent VLA literature search ([lit/E](../lit/E_vla_fine_geometry.md) §6). None needs policy training.
+
+| Candidate | Question | Notes / cost |
+|---|---|---|
+| Demo noise floor | How accurate are the MimicGen demos themselves at the alignment point? | Read demo states from the hdf5 only: needle-tip offset from the ring axis (Threading) and nut-to-peg offset (Square) when crossing the entry plane. Also measure Square's real clearance from the robosuite model files. If demo error is close to the clearance, policy failures need not come from perception |
+| Entry-plane metric | A continuous, contact-free precision metric for any later rollout | Plane at margin ε outside the ring/peg opening, normal to its axis; record radial offset and tilt at the first inward crossing, with a speed gate; report reach rate and the share inside 3 / 1 / 0.5 mm virtual rings. Validate first on demo trajectories; reuse for P4 rollouts |
+| Relative-pose probe on frozen features | Does the needle-tip → ring offset survive in the features that reach the policy? | Adapt3R's CLIP backbone is frozen by default (`finetune: false`): train a light probe on CLIP layer1 features at the surviving points (after crop), with and without image features, to regress the local offset. Tests the image-feature channel without P4. Post-FPN probes need P4 models. No full-image depth probes |
+| Visual-fineness scaling | Where does a thin structure stop surviving in the representation, at a fixed physical clearance? | Thin only the visual geoms of the ring rim / needle tip (MuJoCo renders visual geoms; collision geoms unchanged), e.g. 3 → 0.5 mm. Reuses the E02 audit to count surviving points/tokens; connects the E04/E06 mm-scale sensing results to the policy testbed |
