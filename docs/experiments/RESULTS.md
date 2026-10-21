@@ -154,3 +154,11 @@ Anchored samplers use an 8 cm ball and a 50 % global quota (plus 4 / 2 cm balls 
 - Thin (kNN linearity) term at equal mask and quota: Δ ≈ 0 when the quota suffices; +0.15 on Threading only when the quota is starved (q40/512); −0.04 on Square. E01's mask_fps ≥ hierarchical was a quota effect.
 - E04/E06 D415 S-curve degradation is mild here: parts are 12–15 px at fx 920; ceilings 0.82–0.92 in Threading insert at 640–1280 px; ranking unchanged.
 - Implication: the baseline loses ~80 % of the critical surface to sampling, not the sensor. The open question is where the mask/anchor comes from without privileged labels. New code: `lodsampling.baselines`, `lodsampling.degrade` (suite 57/57).
+
+## 2026-10-21 · E11 baseline training (Threading D1, 100 demos, N = 1024, 1 seed) → [experiments/E11_baseline_training/REPORT.md](../../experiments/E11_baseline_training/REPORT.md)
+
+- **Both baselines are at the floor.** DP3 + LayerNorm 1/100 (Wilson 95 % [0.002, 0.054]; the one success is suspect: tip never within 25 mm of the ring centre); Adapt3R xyz-only 0/100 ([0, 0.037]). Counts re-checked from `summary.json`.
+- **They fail before the grasp:** no grasp 87/100 for both; the gripper closes 30–190 mm from the needle centre (demos 75–84 mm, on the handle) and earlier (frame 72 vs 90). Entry-plane / first-contact metrics are uninformative (1–2 crossings per policy).
+- Training loss 0.52 → 0.055 for both encoders: loss does not separate them.
+- Code findings: Adapt3R with `do_image=false` and default `downsample_mode=feat` collapses to one repeated point (use `pos`); `scripts/evaluate.py` calls `eval()` before loading, so trained EMA weights are never used (E03's eval used raw weights).
+- Cost ≈ 9.9 GPU-h, wall 7.2 h, 3.7 GB (1.9 GB are duplicate checkpoints). Likely a data/schedule budget effect; next: 1000 demos or a longer schedule (CHTC), before any sampler comparison.

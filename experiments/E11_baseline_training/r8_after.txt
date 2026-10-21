@@ -1,0 +1,7 @@
+Wed Oct 21 16:11:44     2026
+WSL:
+1735761387	/home/cooper/.cache
+762689332	/home/cooper/.local
+WIN:
+8738765	C:\Users\user\AppData\Local/pip
+2315707338	C:\Users\user/.cache
