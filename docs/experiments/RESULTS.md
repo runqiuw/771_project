@@ -162,3 +162,24 @@ Anchored samplers use an 8 cm ball and a 50 % global quota (plus 4 / 2 cm balls 
 - Training loss 0.52 → 0.055 for both encoders: loss does not separate them.
 - Code findings: Adapt3R with `do_image=false` and default `downsample_mode=feat` collapses to one repeated point (use `pos`); `scripts/evaluate.py` calls `eval()` before loading, so trained EMA weights are never used (E03's eval used raw weights).
 - Cost ≈ 9.9 GPU-h, wall 7.2 h, 3.7 GB (1.9 GB are duplicate checkpoints). Likely a data/schedule budget effect; next: 1000 demos or a longer schedule (CHTC), before any sampler comparison.
+
+## 2026-10-22 · E12 GT-state policy (Threading D1, 100 demos, E11 schedule, 1 seed) → [experiments/E12_gt_state_policy/REPORT.md](../../experiments/E12_gt_state_policy/REPORT.md)
+
+- **Above the floor:** 17/100 (Wilson 95 % [0.109, 0.255]); strict threaded-through (E13) 18/100. E11: DP3 1/100, Adapt3R 0/100. E11's one DP3 success is not strict-through.
+- Same DP head, data, 101 epochs, batch 64, seed 10000 and eval protocol. Input: proprio + MimicGen `obs/object` (28-d, already in the processed hdf5) through a 2-layer MLP (`lowdim_encoder.py`, hydra override, no repo edits). No augmentation.
+- **Failure moves from grasp to insertion:** no_grasp 87 % → 16 %; reached-not-threaded 3–4 % → 50 %. Closes on the handle like the demos (82 vs 81 mm from the needle centre). First ring contact p50 11.6 mm off axis in failures (demos 10.6).
+- Successes cross the ring face at worst-axis p50 2.4 mm (100 % inside 3 mm at ε = −2 mm); failures p50 17.5 mm. Same envelope as E13.
+- Loss 0.051 (E11 0.055): loss again does not predict success.
+- Implication: E11's floor is partly perception (grasp) and partly data. At 100 MimicGen demos even true state reaches only 17 %, so a sampler comparison there is compressed; RQ2 needs more data or precise (expert) demos.
+- Cost ≈ 3 GPU-h (train 1.33 h, eval 1.37 h), 1.6 GB.
+
+## 2026-10-22 · E13 scripted expert + precision sweep (Threading D1, no learning, CPU) → [experiments/E13_scripted_expert/REPORT.md](../../experiments/E13_scripted_expert/REPORT.md)
+
+- **Expert:** privileged per-step needle pose, OSC delta. 291/300 (0.970 [0.944, 0.984]), lax = strict on every rollout, median 164 steps. Entry plane ε = 0: worst-axis p50 0.71 mm, inside 3 / 1 mm 0.99 / 0.82; slip after lift p50 1.9 mm (demos 8.8).
+- **Lateral offset held through straight insertion** (n = 98 solved inits per cell):
+  - horizontal ≥ 0.97 to 2.5 mm, cliff at ≈ 3–3.5 mm realized offset, ≤ 0.06 from 5 mm;
+  - downward 0.87 at 3 mm, 0.03 at 4 mm;
+  - upward forgiven to 12 mm (0.99 strict, 0.43 lax): the needle pitches down in the pinch grasp and slides in.
+- **Hole shrink (zero offset):** clearance 3 / 1 / 0.5 / 0.25 / 0.1 mm → 1.00 / 0.98 / 0.92 / 0.76 / 0.49. Ring contact before success 1 % → 98 %.
+- Implication: Threading is a ≈ 3 mm (clearance) task for straight insertion and becomes sub-mm only with a shrunk hole. The MimicGen demos (31 % inside 3 mm at the face) succeed by sliding after contact, so they do not demonstrate pre-contact precision; the expert can generate precise demos.
+- Cost: 5600 rollouts, 84 min wall on 10–12 CPU workers, 98 MB. No library changes (suite 57/57).
