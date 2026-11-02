@@ -13,6 +13,7 @@
 | D | [D_active_foveation_tokens.md](D_active_foveation_tokens.md) | 2026-10-15 | 2D 主动视觉、foveation、token 预算，18 篇 | 同预算比较多数只赢 uniform/剪枝基线（GridS 在 LIBERO 上已有超过 dense 的结果，见 RELATED_WORK §4）；LFA ThreadNeedle 单侧间隙 5 mm；EyeRobot 2.0 无物理移动相机，增益与分辨率混杂 |
 | E | [E_vla_fine_geometry.md](E_vla_fine_geometry.md) | 2026-10-20 | VLA 精细操作的几何保真、真机精密任务、基准（独立检索的冻结摘要，本 repo 只核过两篇摘要） | VLA 几何注入多只在饱和基准上验证；接触前对齐是"看清"的主战场，接触阶段转向本体感知/力/触觉；入射平面评测协议与局部相对位姿探针可借用 |
 | F | [F_flowram.md](F_flowram.md) | 2026-10-21 | FlowRAM 全文精读 | 区域中心是生成中的下一关键帧末端位置（跟夹爪，不跟工具尖端）；关键帧 + BiRRT 开环；无 mm 级容差；DRS 只在 10 任务集上消融 |
+| G | [G_hidden_dynamics_wm.md](G_hidden_dynamics_wm.md) | 2026-11-02 | 世界模型能否从上下文推断隐藏动力学：Tan 等（2607.27017）、ICWM、Zeva 按五层对照 | 没有一篇在外观相同、隐藏动力学不同的设置下同时测编码、预测、控制；Tan 等显示质量几乎不进入预测（斜率比 0.05）但没测控制；ICWM 只处理视角/形态，Zeva 只被动积累；ICWM 细节来自二手摘要 |
 
 已知需要按 RELATED_WORK 更正的地方：StereoPolicy 的 ToolHang 数字以 RELATED_WORK §3 为准（StereoPolicy-DP 94%，59% 是真机平均）。
 
