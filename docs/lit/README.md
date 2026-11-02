@@ -15,7 +15,13 @@
 | F | [F_flowram.md](F_flowram.md) | 2026-10-21 | FlowRAM 全文精读 | 区域中心是生成中的下一关键帧末端位置（跟夹爪，不跟工具尖端）；关键帧 + BiRRT 开环；无 mm 级容差；DRS 只在 10 任务集上消融 |
 | G | [G_hidden_dynamics_wm.md](G_hidden_dynamics_wm.md) | 2026-11-02 | 世界模型能否从上下文推断隐藏动力学：Tan 等（2607.27017）、ICWM、Zeva 按五层对照 | 没有一篇在外观相同、隐藏动力学不同的设置下同时测编码、预测、控制；Tan 等显示质量几乎不进入预测（斜率比 0.05）但没测控制；ICWM 只处理视角/形态，Zeva 只被动积累；ICWM 细节来自二手摘要 |
 
-已知需要按 RELATED_WORK 更正的地方：StereoPolicy 的 ToolHang 数字以 RELATED_WORK §3 为准（StereoPolicy-DP 94%，59% 是真机平均）。
+已知需要更正的地方（冻结笔记不改，以这里和 RELATED_WORK 为准）：
+
+- StereoPolicy 的 ToolHang 数字以 RELATED_WORK §3 为准（StereoPolicy-DP 94%，59% 是真机平均）。
+- lit/E §4：Neuromeka 的 99.4% 是产品质检通过率，不是单次插孔成功率。
+- lit/E §4：Blind Precise Assembly 的真机实测单侧间隙是 0.5–1.5 mm，不是 0.05–0.2 mm。
+- lit/E 与 RELATED_WORK §9 旧版：ReTac-ACT 有 π0.5 基线；"视触 80% vs 纯视觉 15%"对应的是 ACT。
+- lit/C 结论 2："SAM2Act 换编码器 28 → 97"有误：编码器消融各配置在 28–91% 之间，且部分配置同时改了上采样和超参数；97.3% 是 ARP+ 的结果。
 
 旧的跨分支综述（第二轮）冻结在 [../idea_exploration/history/LIT_REVIEW.md](../idea_exploration/history/LIT_REVIEW.md)。
 

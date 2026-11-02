@@ -1,6 +1,6 @@
 # 精细操作的表示与感知：思路探索
 
-**类型：现状**（随时覆盖，只写当前判断）· 最后更新：2026-11-02 · 判断变化记录见 [DECISIONS.md](DECISIONS.md)，评审过程见 [reviews/](reviews/README.md)。本文记录研究方向的探索过程，尚不是最终 proposal 或新增实验执行计划。
+**类型：现状**（随时覆盖，只写当前判断）· 最后更新：2026-11-02 · 判断变化记录见 [DECISIONS.md](DECISIONS.md)，评审过程见 [reviews/](reviews/README.md)。本文记录研究方向的探索过程，尚不是最终 proposal 或新增实验执行计划。**当前主推方案**见 [CANDIDATES C1](CANDIDATES.md) 和 [2026-10 proposal slides](../presentations/2026-10_proposal/README.md)；RW 的线上研究计划文档停在 2026-10-21，已不再代表当前计划。
 
 导航：[思路与已有证据](IDEAS.md) · [相关工作](RELATED_WORK.md) · [Gap 与研究机会](GAPS.md)
 

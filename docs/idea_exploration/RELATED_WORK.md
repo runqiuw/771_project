@@ -1,6 +1,6 @@
 # Related work：已有工作具体覆盖了什么
 
-**类型：现状** · 最后更新：2026-10-20 · 关联：[研究思路](IDEAS.md) · [Gap 与机会](GAPS.md) · 深读笔记 [lit/](../lit/README.md) · 2026-10-15 的旧综述 [history/LITERATURE](history/LITERATURE.md)、[history/LIT_REVIEW](history/LIT_REVIEW.md)。
+**类型：现状** · 最后更新：2026-11-02（§11 为 2026-10-23 补充） · 关联：[研究思路](IDEAS.md) · [Gap 与机会](GAPS.md) · 深读笔记 [lit/](../lit/README.md) · 2026-10-15 的旧综述 [history/LITERATURE](history/LITERATURE.md)、[history/LIT_REVIEW](history/LIT_REVIEW.md)。
 
 **当前结论**：任务/动作驱动的局部采样（FlowRAM）、主动或 foveated 注视（EyeRobot 2.0、FoveaVLA）、学习观察位置（Observe Then Act）、直接双目特征（StereoPolicy）都已有直接前作；"精细"在多数前作中仍是厘米级间隙或定性描述。我们能补的是可度量的精度条件与更公平的对照，而不是宽泛的"首次"。
 
@@ -284,18 +284,18 @@ Robo3R 的背景可按两组理解：VGGT/π3/MapAnything 等提供前馈重建�
 
 ## 9. 真机精密任务：毫米级容差下起作用的是什么
 
-来源：2026-10-20 的独立检索（[lit/E](../lit/E_vla_fine_geometry.md)）。**本 repo 只核过 Blind Precise Assembly 的摘要**，其余条目与数字均为该检索的记录，正式引用前回原文核对。
+来源：2026-10-20 的独立检索（[lit/E](../lit/E_vla_fine_geometry.md)）。2026-10-23 RW 提供的逐篇核实已覆盖 Neuromeka、ReTac-ACT、Blind Precise Assembly、RL Token，下表这几行已按原文更正；其余条目仍是检索记录，正式引用前回原文核对。
 
 这组工作和 §2–§4 的表示/分配类工作几乎没有交集：在真正面对毫米级容差的真机任务里，起作用的往往是局部观测、闭环修正、失败数据和非视觉反馈，而不是更好的全局表征。由此得到的阶段分工（接近 / 接触前对齐 / 接触与插入）已写入 [GAPS §3](GAPS.md)。
 
 | 工作 | 任务与精度 | 关键做法 | 对我们的意义 | 核实 |
 |---|---|---|---|---|
-| Neuromeka 工厂部署（2604.22235） | 电缆插 PCB 孔，间隙 0.3–0.6 mm | 抓取用腕部视觉伺服；插孔用 ACT + 孔掩码 + 60×60 局部裁剪 + L1 损失 + 力传感器卡滞重试；只用 RGB | 结构化、以目标为中心的局部观测 + 力反馈胜过微调 π0.5；深度在细小反光结构上不可靠 | 检索记录 |
+| Neuromeka 工厂部署（2604.22235） | 电缆插 PCB 孔，间隙 0.3–0.6 mm | 抓取用腕部视觉伺服；插孔用 ACT + 孔掩码 + 60×60 局部裁剪 + L1 损失 + 力传感器卡滞重试；只用 RGB | 结构化、以目标为中心的局部观测 + 力反馈胜过微调 π0.5；深度在细小反光结构上不可靠。注意：其 99.4% 是产品质检通过率，不是单次插孔成功率；系统还含重试等工程设计 | 原文已核（2026-10-23） |
 | RL Token（2604.23073） | M3 螺丝、扎扎带、插头，毫米到亚毫米 | 冻结 π0.6，关键阶段在线 RL | 作者认为示范噪声限制模仿学习的精度上限，是"失败来自感知"之外的候选解释 | 检索记录 |
 | RoCo Challenge 获胜方案（2603.15469） | 齿轮装配 | L2 改 L1、构造失败恢复数据 | 损失函数本身会让策略在接近目标时"差不多就停" | 检索记录 |
-| ReTac-ACT（2603.09565） | 插孔，间隙 3 → 0.1 mm | 视触门控融合 | 0.1 mm 时视触 80%、纯视觉 15%；基线非 VLA、试验少，只作支持性证据 | 检索记录 |
+| ReTac-ACT（2603.09565） | 插孔，间隙 3 → 0.1 mm | 视触门控融合 | 0.1 mm 时视触 80%、纯视觉 ACT 15%；论文也有 π0.5 基线，但 80 / 15 这组对比对应的是 ACT；试验少，只作支持性证据 | 原文已核（2026-10-23，RW 提供的逐篇核实） |
 | From Reach to Insert（2605.04649） | 插孔，间隙低至 0.05 mm | 模仿学习接近 + 触觉增强 RL 插入 | 支持阶段分工 | 检索记录 |
-| Blind Precise Assembly（2610.23849） | 插销、齿轮、螺母 | 只用关节本体感知的盲策略，纯仿真 RL 零样本迁移 | 接触阶段可以完全不依赖视觉；真机 73% 插入成功；为 MuJoCo 提供精确凸块拼装零件的生成器（称优于凸分解和 MuJoCo SDF） | 摘要核实；具体间隙数字摘要中没有 |
+| Blind Precise Assembly（2610.23849） | 插销、齿轮、螺母 | 只用关节本体感知的盲策略，纯仿真 RL 零样本迁移 | 部分装配可以靠接触和本体感知完成（不代表全流程不需要视觉）；真机插销 73%，实测单侧间隙 0.5–1.5 mm；为 MuJoCo 提供精确凸块拼装零件的生成器（称优于凸分解和 MuJoCo SDF） | 原文已核（2026-10-23） |
 
 **对本项目的影响**：感知改进的评测终点宜放在接触前对齐（见 [lit/E §6](../lit/E_vla_fine_geometry.md) 的入射平面协议）；"对齐误差≠插入成败"，倒角与柔顺控制能容忍大于间隙的对齐误差，论文只宜宣称感知能力。robosuite 的 Threading 环由方块拼成，缩孔不受凸分解堵孔问题影响；若换成网格零件需另行处理碰撞几何。
 
@@ -311,3 +311,21 @@ Robo3R 的背景可按两组理解：VGGT/π3/MapAnything 等提供前馈重建�
 | MimicGen Threading / Square | 仿真 | 否 | Threading 已测：针截面 10 mm、环孔 16 mm，单侧约 3 mm（E02 §1）；Square 间隙未测。Mulligan 的 Square-Narrow 指初始分布窄，不是窄间隙 | 本 repo 测量 / 检索记录 |
 
 **定位提醒**：MetaFine 的插孔只有一个任务、没有容差扫描，但体量很大；检索的判断是"容差维度更适合作为方法论文的组成部分，单独做 benchmark 难与之竞争"。这一点影响"预算 × 容差"该如何定位，目前记为待定，不作为决定。
+
+## 11. 2026-10-23 补充：语义与阶段驱动的输入、层级 VLM、非视频世界模型
+
+来源：2026-10-23 的讨论与检索。多数只读了摘要或项目页，标为"原文已核"的读过方法与实验部分。这些工作与 [CANDIDATES C1](CANDIDATES.md) 的关系见该文件的前作表。
+
+| 工作 | 做了什么 | 与我们的关系 | 核实 |
+|---|---|---|---|
+| [FoveaVLA](https://arxiv.org/html/2610.20064)（2610.20064） | π0.5 用 PaliGemma 位置 token 预测下一步关注框（标签来自 DROID 上的 RoboInter 标注，预测 8 步之后），原分辨率裁剪作为额外图像槽位，动作专家不变；从 π0.5 base 全参数微调，约 7.5 万条 DROID，8×H100 | "改 VLA 输入而不改架构"的范例；关注框随动作类型变化，支持"不同阶段看不同地方" | 原文已核 |
+| [EyeRobot 2.0](https://arxiv.org/html/2610.03710)（2610.03710） | 不用现成 VLA：冻结 DINOv3 ViT-S/16 + 6 层 Transformer，按任务从头训练；注视策略用 PPO；以注视点为中心的多尺度裁剪和动作坐标系；8×L40S | "自己的小策略 + 改输入"的范例 | 原文已核 |
+| [Point Bridge](https://arxiv.org/pdf/2601.16212)（2601.16212） | Gemini-2.5-flash 选任务物体，Molmo 定位，SAM2 跟踪，提升为 3D 关键点作为策略输入 | 语义驱动输入的最近前作；丢掉稠密点云，物体级 | 摘要 |
+| [HAMSTER](https://arxiv.org/pdf/2502.05485)（ICLR 2025） | 微调 VLM 生成末端 2D 粗路径，画在图像上交给低层 3D 策略（RVT-2、3DDA）；每个 episode 查询一次或几次 | 高层告诉低层"往哪走"，不改低层感知输入 | 摘要 |
+| [What Matters in Orchestrating Robot Policies](https://arxiv.org/html/2606.10267)（2606.10267） | 系统比较层级 VLA：高层语言子任务，切换方式、观测表示、VLM 选择、记忆。成功检测优于固定时长和 VLM 预测时长；给 VLM 检测框和接触信息帮助大；开思考比换大模型有用 | 高层只输出语言子任务，明确不研究点等其他输出；C1 的"接口传什么"以它为对照 | 原文已核 |
+| [GHOST](https://ghost-human-demo.github.io/)（RSS 2026，2606.10025） | 在夹爪开合处把任务切成子目标，每个阶段预测一个 3D 末端目标 | 支持"任务分阶段、各阶段目标不同"；没有研究注视或注意力 | 项目页 |
+| [DAPL](https://arxiv.org/html/2603.09882v2)（RSS 2026，2603.09882） | 1280 点（目标 512 / 环境 512 / 末端 256），每点带质量和速度，预测一步后的点位置和速度；编码器冻结后供 PPO 使用；点级世界模型 42.0% vs 点级重建 11.75%，再加速度到 58.25%、加物理属性到 71.88%（Table II） | "预测优于重建"的证据；RW 判断不适合精细插入（被抓物体相对夹爪静止） | 原文已核 |
+| 点云 / 粒子世界模型：[PointWorld](https://arxiv.org/abs/2601.03782)、[ParticleFormer](https://proceedings.mlr.press/v305/huang25c.html)、[Particle-Grid](https://arxiv.org/html/2506.15680v2) | 预测点流或粒子动力学，多用于 MPC；PointWorld 约 200 万条轨迹 | 非视频世界模型的主线；都没在毫米级容差任务上评测 | PointWorld 摘要页已核，其余摘要 |
+| Gaussian 世界模型：[ManiGaussian](https://ecva.net/papers/eccv_2024/papers_ECCV/html/5194_ECCV_2024_paper.php)、[GWM](https://arxiv.org/html/2508.17600v1)、[GAF](https://arxiv.org/html/2506.14135v1)；物理 + Gaussian：PEGS、DreMa、GaussTwin | 预测未来 Gaussian，作为策略辅助目标或神经仿真器 | 同上 | 摘要 |
+| 4D 世界模型：TesserAct、RynnWorld-4D、Embody4D | 生成 RGB-D(-法线 / 光流) 再提升为 4D | 仍是生成式扩散骨干，算力重 | 二手摘要 |
+| 隐藏动力学的上下文推断：Tan 等、ICWM、Zeva | 见 [lit/G](../lit/G_hidden_dynamics_wm.md) | 对应 CANDIDATES C7 | 见 lit/G |
