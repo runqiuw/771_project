@@ -12,6 +12,7 @@
 |---|---|---|
 | [IDEAS.md](IDEAS.md) | 现状 | 目标与立场、思路演变、研究空间、已有实验能说明什么、课程与资源约束 |
 | [GAPS.md](GAPS.md) | 现状 | G1–G6 候选方向、各自的前作/反证/所需资源、评估约定 |
+| [CANDIDATES.md](CANDIDATES.md) | 现状 | 具体到能设计实验的候选 idea（C1 主推：按阶段、按部件的语义点云预算分配）及第一步；讨论过、暂不做的方向和理由 |
 | [RELATED_WORK.md](RELATED_WORK.md) | 现状 | 相关工作地图：每篇做了什么、边界、核实程度 |
 | [DECISIONS.md](DECISIONS.md) | 日志 | 决策和判断变化，只追加 |
 | [reviews/](reviews/README.md) | 冻结 | 每次评审的原文、判断和处置表 |
