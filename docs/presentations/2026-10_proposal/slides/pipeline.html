@@ -1,0 +1,28 @@
+<section id="pipeline" data-transition="fade" style="background:#eceae3">
+  <h2 id="p1639eca3c948r0-0a4a363f" style="position:absolute; top:128px; left:128px; width:1664px; font-family:'Source Serif 4', Georgia, serif; font-size:64px; font-weight:600; line-height:1.1; color:#14213d">Where the pipeline loses information</h2>
+  <div id="p1639eca3c948r1-0a4a363f" style="position:absolute; top:246px; left:128px; width:1664px; height:389px; display:flex; flex-direction:row; gap:16px">
+    <div style="display:flex; flex-direction:column; gap:16px; flex:1; padding:32px; background:#f7f6f2; border:1px solid #d5d2c8; border-radius:16px">
+      <h3 style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:32px; font-weight:600; line-height:1.2; color:#1c3f87">1 · Sensing</h3>
+      <p style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:28px; line-height:1.35; color:#14213d">Occlusion or too few pixels → part never observed</p>
+    </div>
+    <x-connector style="width:48px; align-self:center; color:#14213d"></x-connector>
+    <div style="display:flex; flex-direction:column; gap:16px; flex:1; padding:32px; background:#f7f6f2; border:1px solid #d5d2c8; border-radius:16px">
+      <h3 style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:32px; font-weight:600; line-height:1.2; color:#1c3f87">2 · Depth estimation</h3>
+      <p style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:28px; line-height:1.35; color:#14213d">Thin parts merge into the background · estimation error</p>
+    </div>
+    <x-connector style="width:48px; align-self:center; color:#14213d"></x-connector>
+    <div style="display:flex; flex-direction:column; gap:16px; flex:1; padding:32px; background:#f7f6f2; border:1px solid #d5d2c8; border-radius:16px">
+      <h3 style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:32px; font-weight:600; line-height:1.2; color:#1c3f87">3 · Crop / downsampling</h3>
+      <p style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:28px; line-height:1.35; color:#14213d">Critical geometry lost</p>
+      <p style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:24px; line-height:1.4; color:#4a5568">e.g. DP3 default keeps 17–21 % of critical geometry</p>
+    </div>
+    <x-connector style="width:48px; align-self:center; color:#14213d"></x-connector>
+    <div style="display:flex; flex-direction:column; gap:16px; flex:1; padding:32px; background:#f7f6f2; border:1px solid #d5d2c8; border-radius:16px">
+      <h3 style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:32px; font-weight:600; line-height:1.2; color:#1c3f87">4 · Encoding / policy</h3>
+      <p style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:28px; line-height:1.35; color:#14213d">Points present ≠ detail encoded ≠ info used</p>
+      <p style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:24px; line-height:1.4; color:#4a5568">e.g. Adapt3R: 32×32 feature grid; 512 points → one pooled vector</p>
+    </div>
+  </div>
+  <p id="p1639eca3c948r2-0a4a363f" style="position:absolute; top:683px; left:128px; width:1664px; font-family:'IBM Plex Sans', Arial, sans-serif; font-size:32px; font-weight:600; line-height:1.35; color:#1c3f87">Allocation can fix stage 3</p>
+  <aside>Stage 1: in MimicGen Threading the wrist camera is blocked by the needle handle. Stage 2: SAPIEN active stereo, survival is an S-curve in pixel width, lost pixels get background depth rather than holes. Stage 3: DP3 default world-box crop plus FPS to 1024 points, ideal depth. Stage 4: Adapt3R uses CLIP layer-1 features at stride 4 (128 px input → 32×32 grid) and pools 512 points with four fixed learned queries into one 1024-d vector.</aside>
+</section>

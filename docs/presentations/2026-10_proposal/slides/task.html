@@ -1,0 +1,28 @@
+<section id="task" data-transition="fade" style="display:flex; flex-direction:column; gap:40px; padding:128px; background:#f7f6f2">
+  <h2 style="font-family:'Source Serif 4', Georgia, serif; font-size:64px; font-weight:600; line-height:1.1; color:#14213d">Task</h2>
+  <div style="display:grid; gap:32px; grid-template-columns:1fr 1fr">
+    <div style="display:flex; flex-direction:column; gap:16px; padding:32px 40px; background:#eceae3; border-radius:16px">
+      <h3 style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:36px; font-weight:600; line-height:1.2; color:#1c3f87">Input</h3>
+      <ul style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:28px; line-height:1.4; color:#14213d">
+        <li>RGB-D: scene + wrist cameras -&gt; Fixed point budget N</li>
+        <li>Proprioception · language instruction</li>
+      </ul>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:16px; padding:32px 40px; background:#eceae3; border-radius:16px">
+      <h3 style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:36px; font-weight:600; line-height:1.2; color:#1c3f87">Tasks</h3>
+      <ul style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:28px; line-height:1.4; color:#14213d">
+        <li><b>Multi-stage precise manipulation</b></li>
+        <li>MimicGen: Threading, Three Piece Assembly</li>
+      </ul>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:16px; padding:32px 40px; background:#eceae3; border-radius:16px">
+      <h3 style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:36px; font-weight:600; line-height:1.2; color:#1c3f87">Metrics</h3>
+      <ul style="font-family:'IBM Plex Sans', Arial, sans-serif; font-size:28px; line-height:1.4; color:#14213d">
+        <li>Strict success · pre-contact alignment error</li>
+        <li>Stage-wise failure · critical-part coverage</li>
+        <li>Budgets N ∈ {128 … 1024 ...}</li>
+      </ul>
+    </div>
+  </div>
+  <aside>Why a custom testbed: MimicGen defaults are not scarce or precise enough. At 128 px an object has only about 700–1500 points, so a static per-object quota already saturates at 512 points; Square has 6.75 mm clearance per side and Threading about 3 mm, with lax success checks. Shrinking the hole and using a privileged-state scripted expert are already shown to work on Threading.</aside>
+</section>

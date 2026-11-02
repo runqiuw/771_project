@@ -8,6 +8,7 @@
 | [idea_exploration/](idea_exploration/README.md) | idea 怎么形成的：当前思路、gap、相关工作地图、决策日志、评审、旧分析 | `README.md` → `IDEAS.md` |
 | [experiments/](experiments/README.md) | 实验管理：实验索引、结果汇总、实验计划。实验代码和 REPORT 在顶层 [../experiments/](../experiments/) | `README.md` → `RESULTS.md` |
 | [lit/](lit/README.md) | 需要专门精读的核心文献笔记（按分支） | `README.md` |
+| [presentations/](presentations/) | 汇报用 slides 的源文件（每次汇报一个文件夹） | 各文件夹的 `README.md` |
 
 推荐阅读顺序：`idea_exploration/IDEAS.md`（开头"当前结论"）→ `GAPS.md` → `experiments/RESULTS.md` → 需要细节时再看 `RELATED_WORK.md` 和 `lit/`。
 
