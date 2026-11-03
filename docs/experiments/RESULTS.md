@@ -183,3 +183,45 @@ Anchored samplers use an 8 cm ball and a 50 % global quota (plus 4 / 2 cm balls 
 - **Hole shrink (zero offset):** clearance 3 / 1 / 0.5 / 0.25 / 0.1 mm → 1.00 / 0.98 / 0.92 / 0.76 / 0.49. Ring contact before success 1 % → 98 %.
 - Implication: Threading is a ≈ 3 mm (clearance) task for straight insertion and becomes sub-mm only with a shrunk hole. The MimicGen demos (31 % inside 3 mm at the face) succeed by sliding after contact, so they do not demonstrate pre-contact precision; the expert can generate precise demos.
 - Cost: 5600 rollouts, 84 min wall on 10–12 CPU workers, 98 MB. No library changes (suite 57/57).
+
+## 2026-11-03 · E14 Step 0, GT-state policy from post-grasp states (Threading D1, 3 mm, 1 seed); E14 stopped → [experiments/E14_relpose_sensitivity/REPORT.md](../../experiments/E14_relpose_sensitivity/REPORT.md)
+
+- **Gate (≥ 70 % strict) failed at 3 mm:** 22/100 held-out (Wilson 95 % [0.15, 0.31]); 22/96 on expert-solvable inits. The same checkpoint scores 43/48 (0.90) on its own training inits. The expert scores 96/100 from the same states.
+- Setup:
+  - post-grasp starts (in-hand ±6 / ±4 mm, ±5° pitch; D1 ring placement);
+  - 100 E13-expert demos (≈ 88 frames each);
+  - E12's GT-state DP, ≈ 34.8 k steps.
+- **Failures:**
+  - 61 ring contact without threading, 17 never reached the ring plane, 0 drops.
+  - Entry plane ε = 0, worst axis: p50 12.4 mm (successes 3.6, expert 0.75).
+  - Lateral error stays flat at ≈ 15 mm over the last 25 mm, while the expert's goes from ≈ 3.6 to 0.75 mm.
+  - Ring contact 0.87 (expert 0.01); the ring moved > 10 mm in 83/100.
+  - Approach side −1: 4/42 vs 18/58.
+  - Success by distance to nearest training init (terciles): 11/33, 9/33, 2/34.
+- No temporal ensembling: 11/34 vs 8/34 with the default on the same inits. Lag is minor.
+- 1 mm: demos built (expert 89/100 on test inits); training aborted at epoch 31/254; not evaluated.
+- Implication: the bottleneck is BC memorization and missing recovery data, not input precision, so the policy cannot serve as the precision-limited probe E14 needs. RW stopped E14: no scripted controller in the loop, no new point-cloud policy training, 48 h total run-time cap. Next: an inference-only local-coarsening test on the released SAM2Act checkpoint (RLBench), in a separate session.
+- Cost: ≈ 4.5 h laptop GPU wall, ≈ 10 min CPU, 3.1 GB (3.0 GB checkpoints, kept pending RW).
+
+## 2026-11-03 · E15 SAM2Act local coarsening (RLBench, released checkpoint, inference only) → [experiments/E15_sam2act_local_coarsening/REPORT.md](../../experiments/E15_sam2act_local_coarsening/REPORT.md)
+
+- **Gates:**
+  - env runs in the existing WSL (CoppeliaSim 4.1 via WSLg, no sudo);
+  - clearance: insert peg 2.5 mm/side + ±13° yaw; sort shape mixed (cube 1.6, cylinder ≈ 2.7 mm; star / moon ≥ 5 mm);
+  - baseline insert peg 69/75 (0.92; paper 84 ± 5.7).
+- **Intervention:** voxel-mean coarsening of the fused cloud inside the critical region (ring + target-pillar top; shape + hole; cup rims), before SAM2Act renders its views. Controls: the same inside equal-volume non-critical boxes.
+- **Insert peg** (25 test episodes × 2–3 repeats):
+  - success none 69/75; 2 / 5 / 10 / 20 mm = 46/50, 43/50, 51/75, 29/75; ctrl10 70/75; ctrl5 25/25; delete-region 1/25;
+  - coarse10 vs ctrl10 p = 0.0001;
+  - ring only at 20 mm 11/25, pillar top only 21/25;
+  - failures are at seating, not grasping.
+- **Mechanism (teacher-forced, same states for all conditions):**
+  - positions move ≤ 2–4 mm (p90) even at 20 mm;
+  - the grasp yaw read from the ring's shape changes > 5° in 64 % of episodes at 10 mm (controls 0–4 %), and the place keyposes do not compensate;
+  - success is 0.92–0.94 below 10° grasp-yaw error, 0.54 at 10–15°, 0 above 25°;
+  - at release, ring–pillar yaw > 13° in 28–33 % of coarse10 / 20 releases vs 0 % for none / control.
+- **Sort shape** (1 repeat): none 16/25 (paper 64), 5 / 10 / 20 mm = 18 / 15 / 12, ctrl10 16. Losses only on the tight variations at 20 mm (9 → 4 of 17), star / moon unaffected.
+- **Stack cups** (1 repeat): none 20/25 (paper 78); rims 5 / 10 / 20 mm = 22 / 20 / 20; cup-base control 18. No effect (loose task).
+- Implication: the policy does use the critical part's local geometry, but at object-shape scale (5–10 mm voxels on 10 mm features, orientation), not sub-mm. Precision insertion in RLBench is limited by orientation from shape, which the coarse-to-fine keyframe policy reads once and does not re-check.
+- Render resolution (from code / config): stage 1 ≈ 4.5 mm/px over 1 m, stage 2 ≈ 1.1 mm/px over 0.25 m (zoom ×4). The sensitivity cliff (≥ 10 mm) is above both scales and matches the ring's 10 mm bars. That the stage-1 pixel bounds the useful point density there is a hypothesis.
+- Cost: ≈ 10 h laptop wall (sequential, one job fits in 8 GB). Disk ≈ 19 GB of D: (WSL VHDX growth ≈ 14.5 GB, mostly the reusable env; `third_party/sam2act` 4.4 GB incl. 3.3 GB test data; runs 134 MB); C: untouched. Removable later: env 13 GB + VHDX compaction, test data 3.3 GB.

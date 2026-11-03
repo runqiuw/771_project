@@ -6,9 +6,11 @@
 
 ## 0. Verdict
 
+**2026-11-02 补充说明（依据 E12 的后续复核）：** 本实验用 100 条示范训练机器人“抓起针，再穿过环”，然后测试 100 次。DP3 原先记录的 1/100（1%）使用模拟器自带的宽松判定：针的位置满足条件就可能被算作成功，并不保证针真正穿过环。后续按“针确实穿过环”的严格标准检查，这唯一一次也不合格，因此 **DP3 的严格穿孔成功率为 0/100（0%）**。下方原始表格保留当时的宽松判定统计；后续复核见 [E12 REPORT §0](../E12_gt_state_policy/REPORT.md)。两种策略约 87% 的测试没有完成抓取，因此这个实验尚不能证明“点云细节不足导致插入失败”：多数测试还没到插入阶段。
+
 1. **Both baselines are at the floor at this budget** (100 demos, 101 epochs ≈ 35 k steps, 1 seed):
 
-   | variant | success | Wilson 95 % CI |
+   | variant | success (original simulator criterion) | Wilson 95 % CI |
    |---|---|---|
    | DP3 + LayerNorm, 1024 | 1/100 | [0.002, 0.054] |
    | Adapt3R xyz-only, 1024 | 0/100 | [0.000, 0.037] |
@@ -63,7 +65,7 @@ Common to both runs:
 
 ### Success
 
-| variant | rollouts | successes | rate | Wilson 95 % CI |
+| variant | rollouts | successes (original simulator criterion) | rate | Wilson 95 % CI |
 |---|---|---|---|---|
 | dp3_ln | 100 | 1 | 0.010 | [0.002, 0.054] |
 | adapt3r_xyz | 100 | 0 | 0.000 | [0.000, 0.037] |

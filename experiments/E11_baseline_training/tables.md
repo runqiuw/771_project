@@ -9,6 +9,8 @@
 
 ## Success (Wilson 95 % CI)
 
+2026-11-02 clarification: this table records the original, lenient simulator criterion. The later E12 recheck found that DP3's sole recorded success did not actually thread the needle through the ring: **strict threaded-through success is 0/100 (0%)**, rather than the original 1/100 (1%). See [REPORT §0](REPORT.md) for the explanation and [E12](../E12_gt_state_policy/REPORT.md) for the recheck.
+
 | variant | rollouts | successes | rate | 95 % CI | steps to success p50 |
 |---|---|---|---|---|---|
 | dp3_ln | 100 | 1 | 0.010 | [0.002, 0.054] | 279.0 |
