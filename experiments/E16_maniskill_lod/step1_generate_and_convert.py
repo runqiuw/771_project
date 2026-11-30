@@ -91,13 +91,14 @@ def _worker_run(worker_args: Tuple[int, str, int, int, int, str]) -> str:
     shard_h5_path = os.path.join(tmp_dir, f"shard_{proc_id:02d}.h5")
     shard_meta_path = os.path.join(tmp_dir, f"shard_{proc_id:02d}.json")
 
-    # CPU physics only, no rendering -> 0 GPU usage
+    # CPU physics only, no rendering -> 0 GPU usage, no Vulkan needed
     mp_env_raw = gym.make(
         env_id,
         obs_mode="none",
         control_mode="pd_joint_pos",
         render_mode=None,
         sim_backend="physx_cpu",
+        render_backend="none",
         reconfiguration_freq=1,
     )
     mp_env = _ActionRecorderWrapper(mp_env_raw)
@@ -108,6 +109,7 @@ def _worker_run(worker_args: Tuple[int, str, int, int, int, str]) -> str:
         control_mode="pd_joint_pos",
         render_mode=None,
         sim_backend="physx_cpu",
+        render_backend="none",
         reconfiguration_freq=1,
     )
     tgt_env_raw = gym.make(
@@ -116,6 +118,7 @@ def _worker_run(worker_args: Tuple[int, str, int, int, int, str]) -> str:
         control_mode="pd_ee_delta_pose",
         render_mode=None,
         sim_backend="physx_cpu",
+        render_backend="none",
         reconfiguration_freq=1,
     )
     tgt_env = _ActionRecorderWrapper(tgt_env_raw)
@@ -126,6 +129,7 @@ def _worker_run(worker_args: Tuple[int, str, int, int, int, str]) -> str:
         control_mode="pd_ee_delta_pose",
         render_mode=None,
         sim_backend="physx_cpu",
+        render_backend="none",
         reconfiguration_freq=1,
     )
 
