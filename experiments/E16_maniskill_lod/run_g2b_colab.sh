@@ -24,6 +24,7 @@ REQUIRE_SM120="${REQUIRE_SM120:-0}"  # set 1 on G4 to assert exact sm_120
 ENV_ID="${ENV_ID:-PegInsertionSide2mm-v1}"
 Z_MIN="${Z_MIN:-0.003}"
 METHODS="${METHODS:-fps,lod}"
+MIN_EPISODES="${MIN_EPISODES:-450}"
 G2B_DRIVE="${G2B_DRIVE:-${DRIVE_ROOT}/g2b}"
 TRAJ_H5_DRIVE="${TRAJ_H5_DRIVE:-${G2B_DRIVE}/peg2mm_pd_ee_delta_pose.h5}"
 INIT_MANIFEST_DRIVE="${INIT_MANIFEST_DRIVE:-${DRIVE_ROOT}/g2a/g4_smoke_report/heldout_PegInsertionSide2mm_100.h5}"
@@ -35,6 +36,8 @@ TRAIN_SEED="${TRAIN_SEED:-42}"
 MAX_STEPS="${MAX_STEPS:-60000}"
 SAVE_EVERY="${SAVE_EVERY:-20000}"
 BATCH_SIZE="${BATCH_SIZE:-128}"
+TRAIN_NUM_WORKERS="${TRAIN_NUM_WORKERS:-2}"
+TRAIN_MAX_PARALLEL="${TRAIN_MAX_PARALLEL:-2}"
 EVAL_NUM_EPISODES="${EVAL_NUM_EPISODES:-100}"
 EVAL_NUM_SHARDS="${EVAL_NUM_SHARDS:-4}"
 
@@ -95,7 +98,7 @@ if [ "${STAGE}" = "preflight" ]; then
 fi
 
 if [ "${STAGE}" = "step2" ] || [ "${STAGE}" = "all" ]; then
-  echo "=== [Step 2] Production Zarr Build (methods=${METHODS}, z_min=${Z_MIN}, skip_audit=1) ==="
+  echo "=== [Step 2] Production Zarr Build (methods=${METHODS}, z_min=${Z_MIN}, min_episodes=${MIN_EPISODES}, skip_audit=1) ==="
   cp -v "${TRAJ_H5_DRIVE}" "${STEP2_LOCAL}/peg2mm_pd_ee_delta_pose.h5"
   "${VENV}/bin/python" "${CODE_LOCAL}/step2_render_and_audit_g2a.py" \
     --mode production \
@@ -104,6 +107,7 @@ if [ "${STAGE}" = "step2" ] || [ "${STAGE}" = "all" ]; then
     --zarr-dir "${ZARR_LOCAL}" \
     --methods "${METHODS}" \
     --z-min "${Z_MIN}" \
+    --min-episodes "${MIN_EPISODES}" \
     --width 512 --height 512 --n-points 1024 --lod-frac 0.5 \
     --skip-audit --overwrite
 
@@ -121,37 +125,102 @@ if [ "${STAGE}" = "step2" ] || [ "${STAGE}" = "all" ]; then
 fi
 
 if [ "${STAGE}" = "train" ] || [ "${STAGE}" = "all" ]; then
-  echo "=== [Step 3] DP3 Training (methods=${METHODS}, max_steps=${MAX_STEPS}, seed=${TRAIN_SEED}) ==="
-  # Restore Zarr from Drive archive if not already staged locally
+  echo "=== [Step 3] DP3 Training (methods=${METHODS}, max_steps=${MAX_STEPS}, seed=${TRAIN_SEED}, parallel=${TRAIN_MAX_PARALLEL}) ==="
+  IFS=',' read -ra METHOD_ARR <<< "${METHODS}"
+
+  # Restore normalizer/manifest/Zarr stores from Drive archive if missing locally
   if [ ! -f "${ZARR_LOCAL}/${ENV_ID}_shared_normalizer.npz" ]; then
     cp -v "${G2B_DRIVE}/zarr_archive/${ENV_ID}_shared_normalizer.npz" "${ZARR_LOCAL}/"
     cp -v "${G2B_DRIVE}/zarr_archive/${ENV_ID}_dataset_manifest.json" "${ZARR_LOCAL}/"
-    for t in "${G2B_DRIVE}/zarr_archive/"*.zarr.tar; do
-      [ -f "${t}" ] || continue
-      tar -xf "${t}" -C "${ZARR_LOCAL}"
-    done
   fi
-
-  IFS=',' read -ra METHOD_ARR <<< "${METHODS}"
   for m in "${METHOD_ARR[@]}"; do
-    OUT_RUN="${G2B_DRIVE}/runs/dp3_2mm_${m}_s${TRAIN_SEED}"
-    mkdir -p "${OUT_RUN}"
-    RESUME_FLAG=()
-    if [ -f "${OUT_RUN}/resume_latest.pt" ]; then
-      RESUME_FLAG+=(--resume)
+    ZNAME="${ENV_ID}_${m}_n1024.zarr"
+    if [ ! -d "${ZARR_LOCAL}/${ZNAME}" ]; then
+      tar -xf "${G2B_DRIVE}/zarr_archive/${ZNAME}.tar" -C "${ZARR_LOCAL}"
     fi
-    "${VENV}/bin/python" "${CODE_LOCAL}/step3_train_dp3_g2b.py" \
-      --dp3-repo "${DP3_REPO}" \
-      --zarr-path "${ZARR_LOCAL}/${ENV_ID}_${m}_n1024.zarr" \
-      --shared-norm "${ZARR_LOCAL}/${ENV_ID}_shared_normalizer.npz" \
-      --sampler "${m}" \
-      --expected-z-min "${Z_MIN}" \
-      --seed "${TRAIN_SEED}" \
-      --batch-size "${BATCH_SIZE}" \
-      --max-steps "${MAX_STEPS}" \
-      --save-every-steps "${SAVE_EVERY}" \
-      --out-dir "${OUT_RUN}" \
-      "${RESUME_FLAG[@]}"
+  done
+
+  # Launch training in parallel waves (default 2-at-a-time: fps + lod together on 96GB G4),
+  # writing fast to local SSD (--out-dir) and atomically syncing checkpoints/logs to Drive (--sync-dir).
+  TOTAL_M="${#METHOD_ARR[@]}"
+  for ((w = 0; w < TOTAL_M; w += TRAIN_MAX_PARALLEL)); do
+    WAVE_PIDS=()
+    WAVE_METHODS=()
+    WAVE_LOGS=()
+    WAVE_SYNCS=()
+
+    for ((j = w; j < w + TRAIN_MAX_PARALLEL && j < TOTAL_M; j++)); do
+      m="${METHOD_ARR[$j]}"
+      OUT_RUN="${TRAIN_LOCAL}/dp3_2mm_${m}_s${TRAIN_SEED}"
+      SYNC_RUN="${G2B_DRIVE}/runs/dp3_2mm_${m}_s${TRAIN_SEED}"
+      LOG_FILE="${OUT_RUN}/stdout.log"
+      mkdir -p "${OUT_RUN}" "${SYNC_RUN}"
+
+      if [ -f "${SYNC_RUN}/ckpt_final.pt" ]; then
+        echo "[Step 3] ${m}: ${SYNC_RUN}/ckpt_final.pt already exists -> skipping."
+        continue
+      fi
+
+      # Stage latest resume checkpoint from Drive -> local SSD after a disconnect
+      if [ ! -f "${OUT_RUN}/resume_latest.pt" ] && [ -f "${SYNC_RUN}/resume_latest.pt" ]; then
+        cp -v "${SYNC_RUN}/resume_latest.pt" "${OUT_RUN}/resume_latest.pt"
+        if [ -f "${SYNC_RUN}/train_log.jsonl" ]; then
+          cp -v "${SYNC_RUN}/train_log.jsonl" "${OUT_RUN}/train_log.jsonl"
+        fi
+      fi
+
+      RESUME_FLAG=()
+      if [ -f "${OUT_RUN}/resume_latest.pt" ]; then
+        RESUME_FLAG=(--resume "${OUT_RUN}/resume_latest.pt")
+      fi
+
+      echo "[Step 3] Launching ${m} (out=${OUT_RUN}, sync=${SYNC_RUN}, resume=${RESUME_FLAG[*]:-NONE}) -> ${LOG_FILE}"
+      "${VENV}/bin/python" "${CODE_LOCAL}/step3_train_dp3_g2b.py" \
+        --dp3-repo "${DP3_REPO}" \
+        --zarr-path "${ZARR_LOCAL}/${ENV_ID}_${m}_n1024.zarr" \
+        --shared-norm "${ZARR_LOCAL}/${ENV_ID}_shared_normalizer.npz" \
+        --sampler "${m}" \
+        --expected-z-min "${Z_MIN}" \
+        --seed "${TRAIN_SEED}" \
+        --batch-size "${BATCH_SIZE}" \
+        --num-workers "${TRAIN_NUM_WORKERS}" \
+        --max-steps "${MAX_STEPS}" \
+        --save-every-steps "${SAVE_EVERY}" \
+        --out-dir "${OUT_RUN}" \
+        --sync-dir "${SYNC_RUN}" \
+        "${RESUME_FLAG[@]}" > "${LOG_FILE}" 2>&1 &
+
+      WAVE_PIDS+=($!)
+      WAVE_METHODS+=("${m}")
+      WAVE_LOGS+=("${LOG_FILE}")
+      WAVE_SYNCS+=("${SYNC_RUN}")
+    done
+
+    WAVE_FAIL=0
+    for idx in "${!WAVE_PIDS[@]}"; do
+      pid="${WAVE_PIDS[$idx]}"
+      wm="${WAVE_METHODS[$idx]}"
+      wlog="${WAVE_LOGS[$idx]}"
+      wsync="${WAVE_SYNCS[$idx]}"
+      if ! wait "${pid}"; then
+        echo "ERROR: Step 3 training failed for ${wm} (pid ${pid})! Tail of ${wlog}:" >&2
+        tail -n 80 "${wlog}" >&2 || true
+        cp "${wlog}" "${wsync}/stdout.log" 2>/dev/null || true
+        WAVE_FAIL=1
+        for opid in "${WAVE_PIDS[@]}"; do
+          kill "${opid}" 2>/dev/null || true
+        done
+        break
+      else
+        echo "[Step 3] Finished ${wm} cleanly:"
+        tail -n 5 "${wlog}" || true
+        cp "${wlog}" "${wsync}/stdout.log" 2>/dev/null || true
+      fi
+    done
+
+    if [ "${WAVE_FAIL}" -ne 0 ]; then
+      exit 1
+    fi
   done
 fi
 
@@ -163,7 +232,13 @@ if [ "${STAGE}" = "eval" ] || [ "${STAGE}" = "all" ]; then
 
   IFS=',' read -ra METHOD_ARR <<< "${METHODS}"
   for m in "${METHOD_ARR[@]}"; do
-    CKPT_PATH="${G2B_DRIVE}/runs/dp3_2mm_${m}_s${TRAIN_SEED}/ckpt_final.pt"
+    CKPT_LOCAL="${TRAIN_LOCAL}/dp3_2mm_${m}_s${TRAIN_SEED}/ckpt_final.pt"
+    CKPT_DRIVE="${G2B_DRIVE}/runs/dp3_2mm_${m}_s${TRAIN_SEED}/ckpt_final.pt"
+    if [ -f "${CKPT_LOCAL}" ]; then
+      CKPT_PATH="${CKPT_LOCAL}"
+    else
+      CKPT_PATH="${CKPT_DRIVE}"
+    fi
     OUT_EVAL="${G2B_DRIVE}/eval/eval_2mm_${m}_s${TRAIN_SEED}.json"
     PYTHON_BIN="${VENV}/bin/python" \
     CODE_DIR="${CODE_LOCAL}" \
