@@ -1,7 +1,7 @@
 # E16_maniskill_lod
 
 - **Question:** Under a fixed point budget ($N = 1024$) on real physical sub-millimeter / millimeter contact-rich insertion in ManiSkill3 (`PegInsertionSide` 2 / 1 / 0.5 mm and `PlugCharger-v1` 0.5 mm), does allocating points to task-critical local geometry (`LoD`) outperform `FPS`, `Uniform`, and equal-volume non-critical `LoD-ctrl` using unmodified official **DP3** (0 network edits, shared pre-sampling normalizer)?
-- **Phase / status:** Plan 2 (mainline) · Gate **G2-a** implementation & verification (branch `exp/plan23-maniskill-lod`).
+- **Phase / status:** Plan 2 (mainline) · **Gate G2-a PASS (2026-11-29)** · Ready for Gate **G2-b** (branch `exp/plan23-maniskill-lod`).
 - **Env:**
   - Step 1 (CPU motion planning + `pd_joint_pos -> pd_ee_delta_pose` conversion): Colab CPU runtime (0 GPU compute units).
   - Step 2+ (512² `default`-shader float32 rendering, streaming zarr, parallel DP3 training & GPU-vectorized eval): Colab **G4** (NVIDIA RTX PRO 6000 96 GB, `cu128`, Vulkan ICD).
@@ -24,4 +24,7 @@
   - Colab Step 3 (G4 GPU, after G2-a PASS): `python experiments/E16_maniskill_lod/step3_train_dp3_g2b.py --zarr-path ... --shared-norm ... --sampler lod --out-dir ...`
   - Colab Step 4 (G4 GPU): `python experiments/E16_maniskill_lod/step4_eval_dp3_g2b.py --ckpt ... --env-id PegInsertionSide2mm-v1 --sampler lod --num-episodes 100 --num-envs 32`
 - **Outputs:** Small reports/figures in `experiments/E16_maniskill_lod/`; large `.h5`, `.zarr`, checkpoints in Google Drive `MyDrive/771_plan23/` or `runs/E16_maniskill_lod/` (gitignored).
-- **Conclusion:** Pending G2-a verification.
+- **Conclusion (Gate G2-a PASS, see `g2a_results/g2a_step{1,2}_report.json`):**
+  1. **Replay fidelity (CPU, 50 demos, `max_episode_steps=300`):** `50/54 = 92.6%` conversion & e2e success (`50/50 = 100.0%` strict pure-action replay; `50/50` GPU-rendered replay consistency); EE episode len p50 = `142.5`, max = `220`; arm saturation mean `0.95%`; `4.11 s/traj` on 4 CPU workers (~68 min for 1000 demos).
+  2. **Float32 precision & alignment visibility (`512²` dual-camera `default` shader, 2,570 alignment frames):** float32 surface error p50 = `0.00001 mm` (vs ManiSkill `int16` p50 `0.304 mm`), dual-camera registration residual `0.00001 mm`; raw critical pts p50 = `505.5` (peg tip `71.0`, hole rim `407.0`). At `N=1024`: `FPS` retains only `7.0` critical pts (`cov@2mm = 4.3%`, `cov@5mm = 19.7%`), `Uniform` `1.0` pt (`0.9%`), `LoD-ctrl` `5.0` pts (`3.0%`), while **`LoD` retains `505.5` pts (`cov@2mm = 100.0%`, `cov@5mm = 100.0%`)**.
+  3. **Storage & throughput:** all 4 zarr stores = `305.9 MB` for 50 eps → **`2.99 GB` (500 eps) / `5.97 GB` (1000 eps)**; `19.3 s/ep` with audit (`7.64 fr/s` on L4 + 10 CPU workers). **Gate G2-a PASS -> unlocked Gate G2-b.**
