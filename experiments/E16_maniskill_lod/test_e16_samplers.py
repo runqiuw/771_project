@@ -508,3 +508,108 @@ def test_p21_two_method_diagnostic_plot_and_safe_copy_same_file(tmp_path):
     dst_copy = tmp_path / "diag_copy.png"
     s2.safe_copy_file(out_png, dst_copy)
     assert dst_copy.exists() and dst_copy.stat().st_size == out_png.stat().st_size
+
+
+# ---------------------------------------------------------------------------
+# Cross-module AST symbol, call-signature, and CLI-flag regression test
+# ---------------------------------------------------------------------------
+
+def test_cross_module_symbols_kwargs_and_cli_flags():
+    """Verify every envs_ms/samplers_ms attribute & kwarg call across all E16 scripts
+    (including step2b_g4_smoke_and_diag.py) and every CLI invocation in step2b & .sh runners."""
+    import ast
+    import inspect
+    import re
+    import step2b_g4_smoke_and_diag as s2b
+
+    mods = {"envs_ms": envs_ms, "samplers_ms": samplers_ms}
+    errors = []
+
+    for pyf in sorted(_THIS_DIR.glob("*.py")):
+        tree = ast.parse(pyf.read_text(encoding="utf-8"), filename=str(pyf))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in mods
+            ):
+                if not hasattr(mods[node.value.id], node.attr):
+                    errors.append(f"{pyf.name}:{node.lineno}: missing {node.value.id}.{node.attr}")
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id in mods
+            ):
+                fn = getattr(mods[node.func.value.id], node.func.attr, None)
+                if callable(fn):
+                    sig = inspect.signature(fn)
+                    has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+                    for kw in node.keywords:
+                        if kw.arg is not None and not has_varkw and kw.arg not in sig.parameters:
+                            errors.append(
+                                f"{pyf.name}:{node.lineno}: bad kwarg {kw.arg!r} for "
+                                f"{node.func.value.id}.{node.func.attr}{sig}"
+                            )
+
+    # Validate every --flag used in .sh runners against target script's parse_args
+    script_parsers = {
+        "step1_generate_and_convert.py": s1.parse_args,
+        "step2_render_and_audit_g2a.py": s2.parse_args,
+        "step2b_g4_smoke_and_diag.py": s2b.parse_args,
+        "step3_train_dp3_g2b.py": s3.parse_args,
+        "step4_eval_dp3_g2b.py": s4.parse_args,
+    }
+    defined_flags = {
+        name: set(re.findall(r'"(--[a-z0-9-]+)"', inspect.getsource(fn)))
+        for name, fn in script_parsers.items()
+    }
+    for shf in sorted(_THIS_DIR.glob("*.sh")):
+        text = shf.read_text(encoding="utf-8")
+        for sname, valid_flags in defined_flags.items():
+            if sname not in text:
+                continue
+            for m in re.finditer(re.escape(sname) + r"(.*?)(?:\n\n|\Z)", text, re.S):
+                used = set(re.findall(r"(--[a-z0-9-]+)", m.group(1)))
+                unknown = used - valid_flags
+                if unknown:
+                    errors.append(f"{shf.name} -> {sname}: unknown flags {sorted(unknown)}")
+
+    # Parse every subprocess CLI list constructed inside step2b_g4_smoke_and_diag.py directly via AST!
+    s2b_tree = ast.parse((_THIS_DIR / "step2b_g4_smoke_and_diag.py").read_text(encoding="utf-8"))
+    for node in ast.walk(s2b_tree):
+        if isinstance(node, ast.List) and len(node.elts) >= 2:
+            # Look for lists whose 2nd element references a step*.py script
+            src_seg = ast.unparse(node.elts[1])
+            for sname, valid_flags in defined_flags.items():
+                if sname in src_seg:
+                    flags = [
+                        e.value
+                        for e in node.elts[2:]
+                        if isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value.startswith("--")
+                    ]
+                    unknown = set(flags) - valid_flags
+                    if unknown:
+                        errors.append(f"step2b_g4_smoke_and_diag.py:{node.lineno} -> {sname}: unknown flags {sorted(unknown)}")
+
+    # Concrete parse_args smoke check for step2b & step2/3/4 invocations
+    s2.parse_args([
+        "--traj-path", "a.h5", "--out-dir", "o", "--zarr-dir", "z", "--mode", "pilot",
+        "--max-traj", "10", "--min-episodes", "10", "--methods", "fps,lod",
+        "--sample-workers", "8", "--diag-plots", "1", "--overwrite",
+    ])
+    s3.parse_args([
+        "--dp3-repo", "r", "--zarr-path", "z", "--shared-norm", "n", "--sampler", "lod",
+        "--seed", "42", "--batch-size", "32", "--num-workers", "2", "--max-steps", "8",
+        "--stop-after-steps", "4", "--log-every-steps", "2", "--val-every-steps", "4", "--out-dir", "o",
+    ])
+    s4.parse_args([
+        "--dp3-repo", "r", "--ckpt", "c.pt", "--init-manifest", "m.h5", "--sim-backend", "physx_gpu",
+        "--num-episodes", "4", "--num-envs", "4", "--max-steps", "24", "--out-json", "o.json",
+    ])
+    s2b.parse_args([
+        "--traj-path", "a.h5", "--dp3-repo", "r", "--work-dir", "w", "--out-dir", "o",
+        "--checks", "p04_gpu_replay,p12_p11_diag,p02_init_manifest,p01_dp3_roundtrip",
+    ])
+
+    assert errors == [], "Cross-module audit failures:\n" + "\n".join(errors)

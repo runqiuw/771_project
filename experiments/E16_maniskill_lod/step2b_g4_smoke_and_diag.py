@@ -39,10 +39,15 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-import gymnasium as gym
-import h5py
 import numpy as np
 import torch
+
+try:
+    import gymnasium as gym
+    import h5py
+except ImportError:
+    gym = None  # type: ignore[assignment]
+    h5py = None  # type: ignore[assignment]
 
 _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
@@ -460,6 +465,8 @@ def run_check_p12_and_p11(
                             rim_z = masks_all["hole_rim"][keep]
                             tbl_z = (seg_z == table_id) if table_id is not None else np.zeros(len(xyz_z), dtype=bool)
 
+                            if len(xyz_z) == 0:
+                                continue
                             res_idx = samplers_ms.sample_all_methods(
                                 xyz_z,
                                 n_budget=n_points,
@@ -477,13 +484,12 @@ def run_check_p12_and_p11(
                             z_stats[zk]["raw_ctrl"].append(int(ctrl_z.sum()))
                             z_stats[zk]["both_zero"].append(1.0 if not crit_z.any() else 0.0)
 
-                            crit_xyz = xyz_z[crit_z]
                             for m in ("fps", "lod", "lod_ctrl"):
                                 idx_m = res_idx[m]
                                 z_stats[zk][f"{m}_crit_pts"].append(int(crit_z[idx_m].sum()))
                                 z_stats[zk][f"{m}_table_frac"].append(float(tbl_z[idx_m].mean()))
-                                if len(crit_xyz) > 0:
-                                    cov = samplers_ms.critical_surface_coverage(crit_xyz, xyz_z[idx_m], radii_m=(0.002, 0.005))
+                                if crit_z.any():
+                                    cov = samplers_ms.critical_coverage(xyz_z, idx_m, crit_z, taus_m=(0.002, 0.005))
                                     z_stats[zk][f"{m}_cov_2mm"].append(cov["cov_2mm"])
                                     z_stats[zk][f"{m}_cov_5mm"].append(cov["cov_5mm"])
                     align_frame_counter += 1
@@ -652,7 +658,7 @@ def run_check_p01_dp3_roundtrip(
             str(zarr_dir),
             "--mode",
             "pilot",
-            "--max-episodes",
+            "--max-traj",
             "10",
             "--min-episodes",
             "10",

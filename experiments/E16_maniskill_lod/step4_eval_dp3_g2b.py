@@ -592,7 +592,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     if step >= args.max_steps:
                         break
                     act_step = act_seq[:, a_i, :]
-                    if batch_envs == 1:
+                    if args.sim_backend == "physx_cpu":
                         env.step(act_step[0])
                     else:
                         env.step(torch.from_numpy(act_step).to(device=env.unwrapped.device, dtype=torch.float32))
