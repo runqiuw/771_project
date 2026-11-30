@@ -9,6 +9,8 @@
 | [experiments/](experiments/README.md) | 实验管理：实验索引、结果汇总、实验计划。实验代码和 REPORT 在顶层 [../experiments/](../experiments/) | `README.md` → `RESULTS.md` |
 | [lit/](lit/README.md) | 需要专门精读的核心文献笔记（按分支） | `README.md` |
 | [presentations/](presentations/) | 汇报用 slides 的源文件（每次汇报一个文件夹） | 各文件夹的 `README.md` |
+| [midterm_report/](midterm_report/README.md) | 期中报告：提交版 PDF、LaTeX 草稿、作图脚本、给队友的交付说明、期末要改的地方 | `README.md` |
+| [team_experiment_atlas/](team_experiment_atlas/bundle/EXPERIMENT_ATLAS_ZH.md) | 给队友看的 E01–E15 实验图鉴（中文汇总 + 离线网页，含图和视频）；`build_atlas_*.py` 重新生成 `bundle/` | `bundle/index.html` |
 
 推荐阅读顺序：`idea_exploration/IDEAS.md`（开头"当前结论"）→ `GAPS.md` → `experiments/RESULTS.md` → 需要细节时再看 `RELATED_WORK.md` 和 `lit/`。
 

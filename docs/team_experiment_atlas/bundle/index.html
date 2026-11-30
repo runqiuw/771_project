@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CS771 实验全景图鉴 (E01–E15 完整图文指南)</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --card: #ffffff;
+    --text: #0f172a;
+    --muted: #475569;
+    --border: #e2e8f0;
+    --accent: #2563eb;
+    --sidebar-w: 270px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    line-height: 1.65;
+  }
+  code {
+    background: #f1f5f9;
+    color: #0f172a;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-family: Consolas, "JetBrains Mono", monospace;
+    font-size: 0.88em;
+  }
+  .layout {
+    display: flex;
+    min-height: 100vh;
+  }
+  aside {
+    width: var(--sidebar-w);
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 18px 14px 28px;
+    flex-shrink: 0;
+  }
+  .brand {
+    font-size: 16px;
+    font-weight: 700;
+    color: #ffffff;
+    margin-bottom: 4px;
+  }
+  .brand-sub {
+    font-size: 12px;
+    color: #94a3b8;
+    margin-bottom: 14px;
+  }
+  .search-box {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 1px solid #334155;
+    background: #1e293b;
+    color: #f8fafc;
+    font-size: 13px;
+    margin-bottom: 10px;
+  }
+  .filter-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 14px;
+  }
+  .fpill {
+    border: 1px solid #334155;
+    background: #1e293b;
+    color: #cbd5e1;
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .fpill.active {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #ffffff;
+    font-weight: 600;
+  }
+  .toc-group-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    color: #64748b;
+    margin: 10px 6px 4px;
+    letter-spacing: 0.04em;
+  }
+  .toc-link {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    text-decoration: none;
+    color: #cbd5e1;
+    padding: 5px 7px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    line-height: 1.35;
+    margin-bottom: 2px;
+  }
+  .toc-link:hover { background: #1e293b; color: #fff; }
+  .toc-id {
+    background: #334155;
+    color: #f8fafc;
+    font-weight: 700;
+    font-size: 11px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  main {
+    flex: 1;
+    min-width: 0;
+    padding: 26px 34px 64px;
+    max-width: 1220px;
+  }
+  .hero {
+    background: linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%);
+    color: #ffffff;
+    border-radius: 14px;
+    padding: 26px 30px;
+    margin-bottom: 24px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.10);
+  }
+  .hero h1 { margin: 0 0 8px; font-size: 24px; }
+  .hero p { margin: 0 0 14px; color: #cbd5e1; font-size: 14.5px; }
+  .hero-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .stat-pill {
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.2);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+  }
+  h2.sec-h {
+    font-size: 19px;
+    margin: 28px 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--border);
+  }
+  .flow-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(205px, 1fr));
+    gap: 12px;
+    margin-bottom: 22px;
+  }
+  .flow-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 13px 14px;
+    cursor: pointer;
+    transition: transform 0.12s ease, box-shadow 0.12s ease;
+  }
+  .flow-card:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(15,23,42,0.08); }
+  .flow-tag { font-size: 11.5px; font-weight: 700; margin-bottom: 4px; }
+  .flow-title { font-size: 14px; font-weight: 700; margin-bottom: 5px; }
+  .flow-desc { font-size: 12.5px; color: var(--muted); }
+  .table-wrap {
+    overflow-x: auto;
+    margin: 10px 0 16px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 11px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th { background: #f1f5f9; font-weight: 700; color: #1e293b; }
+  tr:last-child td { border-bottom: none; }
+  .jump-pill {
+    display: inline-block;
+    background: #1e293b;
+    color: #fff;
+    font-weight: 700;
+    font-size: 11.5px;
+    padding: 2px 8px;
+    border-radius: 5px;
+    text-decoration: none;
+  }
+  .badge {
+    display: inline-block;
+    border: 1px solid;
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .exp-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: 26px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    overflow: hidden;
+  }
+  .exp-head {
+    padding: 18px 22px 14px;
+    background: #fcfdff;
+    border-bottom: 1px solid var(--border);
+  }
+  .exp-head-top {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .meta-chip {
+    font-size: 12px;
+    color: var(--muted);
+    background: #f1f5f9;
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+  .exp-head h2 {
+    margin: 0 0 10px;
+    font-size: 19px;
+    color: #0f172a;
+  }
+  .tldr-box {
+    background: #eff6ff;
+    border-left: 4px solid #2563eb;
+    padding: 10px 14px;
+    border-radius: 6px;
+    font-size: 14px;
+    color: #1e293b;
+  }
+  .exp-body {
+    padding: 16px 22px 20px;
+  }
+  .exp-body h4 {
+    margin: 14px 0 8px;
+    font-size: 14.5px;
+    color: #1e293b;
+  }
+  .exp-body p {
+    margin: 0 0 10px;
+    font-size: 14px;
+    color: #334155;
+  }
+  .fig-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+    gap: 14px;
+    margin-top: 8px;
+  }
+  figure.fig-card {
+    margin: 0;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    overflow: hidden;
+    background: #fff;
+    display: flex;
+    flex-direction: column;
+  }
+  figure.fig-card img {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #ffffff;
+    cursor: zoom-in;
+    border-bottom: 1px solid var(--border);
+  }
+  figure.fig-card figcaption {
+    padding: 10px 12px 12px;
+  }
+  .fig-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #0f172a;
+    margin-bottom: 4px;
+  }
+  .fig-cap {
+    font-size: 12.5px;
+    color: #475569;
+    line-height: 1.55;
+  }
+  .vid-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 14px;
+    margin-top: 8px;
+  }
+  .vid-card {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: #0f172a;
+  }
+  .vid-card video {
+    width: 100%;
+    display: block;
+  }
+  .vid-label {
+    padding: 8px 10px;
+    color: #e2e8f0;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .takeaway-box {
+    margin-top: 14px;
+    background: #f0fdf4;
+    border-left: 4px solid #16a34a;
+    padding: 10px 14px;
+    border-radius: 6px;
+  }
+  .takeaway-box h4 {
+    margin: 0 0 4px;
+    color: #14532d;
+  }
+  .takeaway-box p { margin: 0; color: #1e293b; font-size: 13.5px; }
+  .appendix-card {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px 24px;
+    margin-top: 26px;
+  }
+  #lightbox {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.88);
+    z-index: 9999;
+    padding: 24px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  #lightbox.open { display: flex; }
+  #lightbox img {
+    max-width: 95vw;
+    max-height: 84vh;
+    background: #fff;
+    border-radius: 8px;
+    box-shadow: 0 12px 36px rgba(0,0,0,0.4);
+  }
+  #lightbox-cap {
+    color: #f8fafc;
+    margin-top: 12px;
+    font-size: 14px;
+    text-align: center;
+    max-width: 900px;
+  }
+  @media (max-width: 960px) {
+    .layout { flex-direction: column; }
+    aside { width: 100%; height: auto; position: static; }
+    main { padding: 18px 14px 40px; }
+    .fig-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <div class="brand">CS771 实验全景图鉴</div>
+    <div class="brand-sub">E01–E15 离线团队交接手册 · 点击即看</div>
+    <input id="searchInput" class="search-box" type="search" placeholder="搜索实验、方法、结论..." oninput="applyFilters()">
+    <div class="filter-pills">
+      <button class="fpill active" data-stage="all" onclick="filterStage('all')">全部 15 个</button>
+      <button class="fpill" data-stage="stage1" onclick="filterStage('stage1')">I 管线</button>
+      <button class="fpill" data-stage="stage2" onclick="filterStage('stage2')">II 传感</button>
+      <button class="fpill" data-stage="stage3" onclick="filterStage('stage3')">III 锚点</button>
+      <button class="fpill" data-stage="stage4" onclick="filterStage('stage4')">IV BC诊断</button>
+      <button class="fpill" data-stage="stage5" onclick="filterStage('stage5')">V 强策略</button>
+    </div>
+    <div class="toc-group-label">快速导航</div>
+    <a href="#overview" class="toc-link"><span class="toc-id">总览</span><span class="toc-text">研究演变链路 &amp; 速查总表</span></a>
+    <a href="#E01" class="toc-link" data-stage="stage1"><span class="toc-id">E01</span><span class="toc-text">合成细圆柱采样对比与权重定律验证</span></a><a href="#E02" class="toc-link" data-stage="stage1"><span class="toc-id">E02</span><span class="toc-text">MimicGen（Adapt3R / DP3 管线）真实点云审计</span></a><a href="#E03" class="toc-link" data-stage="stage1"><span class="toc-id">E03</span><span class="toc-text">本机 RTX 4060 训练开销标定与多核数据处理脚本</span></a><a href="#E04" class="toc-link" data-stage="stage2"><span class="toc-id">E04</span><span class="toc-text">SAPIEN 真实感双目结构光深度物理探针</span></a><a href="#E05" class="toc-link" data-stage="stage2"><span class="toc-id">E05</span><span class="toc-text">Robo3R 论文“1.5 mm 细结构重建”宣称复现与分层审计</span></a><a href="#E06" class="toc-link" data-stage="stage2"><span class="toc-id">E06</span><span class="toc-text">深度修复模型与学习立体匹配能否救回主动双目细杆</span></a><a href="#E07" class="toc-link" data-stage="stage3"><span class="toc-id">E07</span><span class="toc-text">时序锚点与遮挡记忆离线检验（未来末端 vs. 目标锚点）</span></a><a href="#E08" class="toc-link" data-stage="stage3"><span class="toc-id">E08</span><span class="toc-text">抓取期一次估计、随手刚体携带的工具尖端锚点 (`tip+goal`)</span></a><a href="#E09" class="toc-link" data-stage="stage4"><span class="toc-id">E09</span><span class="toc-text">1,000 条 MimicGen 人类/合成演示“接触前对准精度”审计</span></a><a href="#E10" class="toc-link" data-stage="stage3"><span class="toc-id">E10</span><span class="toc-text">基线默认预处理留存率与固定预算分配 + Thin Term 消融</span></a><a href="#E11" class="toc-link" data-stage="stage4"><span class="toc-id">E11</span><span class="toc-text">真实策略训练基线验证（DP3+LN 与 Adapt3R xyz-only）</span></a><a href="#E12" class="toc-link" data-stage="stage4"><span class="toc-id">E12</span><span class="toc-text">真值低维状态（GT-State）对照组：拆解感知与数据双瓶颈</span></a><a href="#E13" class="toc-link" data-stage="stage4"><span class="toc-id">E13</span><span class="toc-text">特权脚本专家构建（97%）与精确对准容差/缩孔悬崖扫描</span></a><a href="#E14" class="toc-link" data-stage="stage4"><span class="toc-id">E14</span><span class="toc-text">抓后精确对齐阶段评估：Step 0 Gate 失败与 BC 泛化/不纠偏诊断</span></a><a href="#E15" class="toc-link" data-stage="stage5"><span class="toc-id">E15</span><span class="toc-text">强预训练 3D 策略（SAM2Act）局部体素粗化因果介入实验</span></a>
+    <a href="#sharing" class="toc-link"><span class="toc-id">交接</span><span class="toc-text">仓库地图 &amp; 轻量共享方案</span></a>
+  </aside>
+
+  <main>
+    <section class="hero" id="overview">
+      <h1>Level-of-Detail Point Sampling · 组内实验全景图鉴 (E01–E15)</h1>
+      <p>写给 Runqiu &amp; Mingkai：本页面把本地已完成的所有 <strong>15 个实验 (E01–E15)</strong> 及其 <strong>40 张配图 + 4 段 Rollout 对比视频</strong> 整理成离线可浏览手册，帮你 15 分钟彻底弄清每一项工作的动机、实验设计、核心数据和推动下一步研究的关键证据。</p>
+      <div class="hero-stats">
+        <div class="stat-pill">覆盖范围：<strong>E01 – E15 全量实验</strong></div>
+        <div class="stat-pill">可视素材：<strong>40 张图 + 4 段对比视频</strong></div>
+        <div class="stat-pill">运行环境：<strong>纯离线双击即可查看（零依赖）</strong></div>
+        <div class="stat-pill">核心代码仓库体积：<strong>仅 49.2 MB（非 75 GB）</strong></div>
+      </div>
+    </section>
+
+    <h2 class="sec-h">一、研究演进逻辑链路（点击卡片可筛选对应实验）</h2>
+    <div class="flow-grid">
+      <div class="flow-card" onclick="filterStage('stage1')" style="border-top: 4px solid #2563eb"><div class="flow-tag" style="color:#2563eb">阶段 I · 管线审计与成本 (E01–E03)</div><div class="flow-title">从“采样算法”走向“整条输入管线”</div><div class="flow-desc">先用可控合成场景验证 LoD 加权采样与 w²/w 规律，再检查真实 MimicGen 管线，结果发现 Adapt3R 在采样前就把针尖与圆环裁剪成了 0 点。</div></div><div class="flow-card" onclick="filterStage('stage2')" style="border-top: 4px solid #0d9488"><div class="flow-tag" style="color:#0d9488">阶段 II · 传感极限与恢复 (E04–E06)</div><div class="flow-title">结构光双目物理极限与重建/修复评测</div><div class="flow-desc">验证真实传感器能否保住毫米级细结构：发现 D415 主动散斑存在 ~6 px 宽度悬崖且把细杆填平为背景；现有深度恢复与前馈重建模型均无法救回。</div></div><div class="flow-card" onclick="filterStage('stage3')" style="border-top: 4px solid #16a34a"><div class="flow-tag" style="color:#16a34a">阶段 III · 无掩码锚点与配额 (E07, E08, E10)</div><div class="flow-title">不用特权分割，如何把预算准确放到关键部位</div><div class="flow-desc">证明未来夹爪锚点在握柄长工具上失效，提出抓取时刻估计并随末端携带的工具尖端+目标锚点 (tip+goal)，在 N=512 无掩码条件下拿到 0.92–0.98 覆盖率。</div></div><div class="flow-card" onclick="filterStage('stage4')" style="border-top: 4px solid #d97706"><div class="flow-tag" style="color:#d97706">阶段 IV · 演示精度与 BC 瓶颈 (E09, E11–E14)</div><div class="flow-title">拆解“为什么学不会穿针”：感知 vs. 演示 vs. 泛化</div><div class="flow-desc">审计发现 MimicGen 演示靠撞环滑入；对比点云与真值状态策略拆解出抓取+对准双重瓶颈；写特权专家生成精确数据后，暴露小样本 BC 记忆不纠偏。</div></div><div class="flow-card" onclick="filterStage('stage5')" style="border-top: 4px solid #9333ea"><div class="flow-tag" style="color:#9333ea">阶段 V · 强 3D 策略因果介入 (E15)</div><div class="flow-title">冻结 SAM2Act 局部体素粗化：证明依赖部件形状尺度几何</div><div class="flow-desc">对关键部件做 2–20 mm 局部粗化与等体积对照，首次闭环证明强 3D 策略因果依赖关键局部几何（10 mm p=0.0001），失效根源在抓取读取圆环偏航角。</div></div>
+    </div>
+
+    <h2 class="sec-h">二、E01–E15 一览速查总表</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>编号</th><th>阶段</th><th>实验内容</th><th>核心结论 (TL;DR)</th><th>配图</th></tr>
+        </thead>
+        <tbody>
+          <tr data-stage="stage1"><td><a href="#E01" class="jump-pill">E01</a></td><td><span class="badge" style="color:#2563eb;background:#eff6ff;border-color:#2563eb33">I · 管线审计</span></td><td><strong>合成细圆柱采样对比与权重定律验证</strong></td><td>均匀 FPS 在 N=128/2048 时只给 1–10 mm 细圆柱分到 ~3 / 16–31 个点（占比仅 1–2%）；层次化 LoD 采样 (weighted_fps_hier) 将 1 mm 覆盖率相对 FPS 提升 ×3.7 (0.94)，且当结构 ≤2 mm 时，传感分辨率成为首要上限。</td><td>3 图</td></tr><tr data-stage="stage1"><td><a href="#E02" class="jump-pill">E02</a></td><td><span class="badge" style="color:#2563eb;background:#eff6ff;border-color:#2563eb33">I · 管线审计</span></td><td><strong>MimicGen（Adapt3R / DP3 管线）真实点云审计</strong></td><td>在 Adapt3R 默认管线里，Threading 任务对准与插入阶段的针尖、针身和圆环在送入采样器之前就已经只剩 ≈0 个点——真正的瓶颈在“32×32 网格降采样 + 机械手系 z&gt;0 裁剪”，而不是后段的 FPS。</td><td>4 图</td></tr><tr data-stage="stage1"><td><a href="#E03" class="jump-pill">E03</a></td><td><span class="badge" style="color:#2563eb;background:#eff6ff;border-color:#2563eb33">I · 管线审计</span></td><td><strong>本机 RTX 4060 训练开销标定与多核数据处理脚本</strong></td><td>跑通 Adapt3R + Diffusion Policy 全套训练/评估链路（修复 MuJoCo 2.3.7、GLX、DataLoader 抽象 socket 三个工程坑）；单机跑完整 1000 条示范三档 N 扫描需要 ~67 GPU 小时，超出本机阈值需上 CHTC 或缩减，且前 2 epoch 各 N 损失完全一致。</td><td>2 图</td></tr><tr data-stage="stage2"><td><a href="#E04" class="jump-pill">E04</a></td><td><span class="badge" style="color:#0d9488;background:#f0fdfa;border-color:#0d948833">II · 传感极限</span></td><td><strong>SAPIEN 真实感双目结构光深度物理探针</strong></td><td>真实感 D415 主动红外双目深度存在尖锐的像素宽度 S 型悬崖（w50 ≈ 6 px：≤4.5 px 基本全丢，≥7.6 px 保留 76–94%）；最致命的是：丢失像素并非变为空洞，而是被 SGM 填成了后方桌面背景深度（误差 +87–160 mm）！</td><td>3 图</td></tr><tr data-stage="stage2"><td><a href="#E05" class="jump-pill">E05</a></td><td><span class="badge" style="color:#0d9488;background:#f0fdfa;border-color:#0d948833">II · 传感极限</span></td><td><strong>Robo3R 论文“1.5 mm 细结构重建”宣称复现与分层审计</strong></td><td>完整复现了 Robo3R 论文的全局 L1 (6.4 mm)，但揭穿了两点关键事实：（1）82% 像素是桌面，物体误差中位数其实高达 ~17 mm；（2）官方测试集里有效非遮挡 &lt;2 mm 像素只有 0.009%，根本无法验证 1.5 mm 宣称。</td><td>3 图</td></tr><tr data-stage="stage2"><td><a href="#E06" class="jump-pill">E06</a></td><td><span class="badge" style="color:#0d9488;background:#f0fdfa;border-color:#0d948833">II · 传感极限</span></td><td><strong>深度修复模型与学习立体匹配能否救回主动双目细杆</strong></td><td>在 D415 主动红外散斑下，FoundationStereo (ViT-S/L)、SwinDRNet、CDM 均无法救回 &lt;6 px 细杆（5 mm 正确率 0.02–0.06，且背景填平恶化到 0.94–1.00）；只有关掉红外投射器跑被动双目 + FoundationStereo 能保住细杆（0.69 且无加粗）！</td><td>3 图</td></tr><tr data-stage="stage3"><td><a href="#E07" class="jump-pill">E07</a></td><td><span class="badge" style="color:#16a34a;background:#f0fdf4;border-color:#16a34a33">III · 锚点配额</span></td><td><strong>时序锚点与遮挡记忆离线检验（未来末端 vs. 目标锚点）</strong></td><td>“提前看未来 k 步的夹爪位置”在穿针任务上几乎无效（仅提升到 0.14–0.32），因为夹爪握住针柄、始终离针尖和圆环有 ~13.6 cm！反倒是“当前夹爪 + 静态目标锚点 (<code>now+goal</code>)”在对齐/插入期直接把覆盖率拉到 0.91–0.97；而跨帧遮挡记忆若没有按部件分别做刚体变换会立刻错位。</td><td>2 图</td></tr><tr data-stage="stage3"><td><a href="#E08" class="jump-pill">E08</a></td><td><span class="badge" style="color:#16a34a;background:#f0fdf4;border-color:#16a34a33">III · 锚点配额</span></td><td><strong>抓取期一次估计、随手刚体携带的工具尖端锚点 (`tip+goal`)</strong></td><td>无需每帧重新追踪物体！只要在刚抓起时刻 <code>t_g</code> 估计一次工具相对手爪的偏移，之后用机器人正运动学 <code>EE(t)</code> 刚体带着走 (<code>tip</code>) 再加上静态目标锚点 (<code>goal</code>)，N=512 无分割掩码覆盖率即达 0.92–0.98，还能扛住 20 mm / 10° 初始估计噪声与 14 mm 手内滑移；唯一边界是在 Square 松爪后必须用夹爪开合阈值切换回目标球。</td><td>2 图</td></tr><tr data-stage="stage4"><td><a href="#E09" class="jump-pill">E09</a></td><td><span class="badge" style="color:#d97706;background:#fffbeb;border-color:#d9770633">IV · 数据与 BC</span></td><td><strong>1,000 条 MimicGen 人类/合成演示“接触前对准精度”审计</strong></td><td>震撼性发现！MimicGen 的 1,000 条 Threading D1 演示在接触圆环之前根本没有对准——在圆环外 1 mm 平面，针尖最坏单轴偏差中位数高达 12.2 mm（单侧物理间隙仅 3 mm），只有 3.6% 真正一次对齐！绝大多数演示都是直接撞到环面上再物理滑进孔里的。</td><td>3 图</td></tr><tr data-stage="stage3"><td><a href="#E10" class="jump-pill">E10</a></td><td><span class="badge" style="color:#16a34a;background:#f0fdf4;border-color:#16a34a33">III · 锚点配额</span></td><td><strong>基线默认预处理留存率与固定预算分配 + Thin Term 消融</strong></td><td>即使修好 Adapt3R 的点云裁剪问题，DP3 默认预处理在 N=1024 下依然通过均匀 FPS 丢掉了 ~80% 的关键表面（针尖仅剩 0.3–0.4 个点）；iDP3 用 4 倍点数 (N=4096) 也只留住不到一半 (0.41–0.53)；mask_fps 在 N=512 即达 1.00，而无掩码 tip+goal 达 0.92–0.98；且在配额充足时，proposal 的 kNN 细线权重项几乎零收益甚至在 Square 上倒退 (-0.043)。</td><td>2 图</td></tr><tr data-stage="stage4"><td><a href="#E11" class="jump-pill">E11</a></td><td><span class="badge" style="color:#d97706;background:#fffbeb;border-color:#d9770633">IV · 数据与 BC</span></td><td><strong>真实策略训练基线验证（DP3+LN 与 Adapt3R xyz-only）</strong></td><td>在 100 条 Threading D1 演示上按统一 Diffusion Policy 配置从头训练 101 epoch，两个点云基线全部处于 0% 地板：Adapt3R xyz 0/100，DP3 原始 1/100（经 E12 严格复核实为 0/100 穿入）；且 87% 在抓起针之前就已经失败了！</td><td>2 图</td></tr><tr data-stage="stage4"><td><a href="#E12" class="jump-pill">E12</a></td><td><span class="badge" style="color:#d97706;background:#fffbeb;border-color:#d9770633">IV · 数据与 BC</span></td><td><strong>真值低维状态（GT-State）对照组：拆解感知与数据双瓶颈</strong></td><td>完全相同的 100 条数据、Diffusion Policy 头与训练计划，仅把输入从点云换成真实 28 维低维状态（本体+针+三脚架位姿）：抓前失败从 87% 骤降到 16%，证明感知确实挡住了抓取；但成功率只升到 18/100，高达 50% 卡在“拿稳了针、走到环前却在 p50=11.6 mm 处撞环失败”——与 E09 演示本身的偏差一模一样！</td><td>2 图</td></tr><tr data-stage="stage4"><td><a href="#E13" class="jump-pill">E13</a></td><td><span class="badge" style="color:#d97706;background:#fffbeb;border-color:#d9770633">IV · 数据与 BC</span></td><td><strong>特权脚本专家构建（97%）与精确对准容差/缩孔悬崖扫描</strong></td><td>构建了读真值状态、带接触前精确对准的脚本专家（291/300 = 97% 严格成功，过面偏移 p50 = 0.71 mm）；通过 5,600 次离线受控扫描精确标定出 Threading D1 水平/向下刚性容差悬崖在 3–3.5 mm（恰好等于单侧间隙 3 mm），并测出将单侧间隙从 3 mm 缩小到 1 / 0.5 / 0.1 mm 时的专家物理上限。</td><td>2 图</td></tr><tr data-stage="stage4"><td><a href="#E14" class="jump-pill">E14</a></td><td><span class="badge" style="color:#d97706;background:#fffbeb;border-color:#d9770633">IV · 数据与 BC</span></td><td><strong>抓后精确对齐阶段评估：Step 0 Gate 失败与 BC 泛化/不纠偏诊断</strong></td><td>即使完全跳过抓取困难、直接从“拿好针”的状态出发，在 100 条 E13 精确专家演示上训练同一个 GT-State Diffusion Policy，其在训练集初态上跑出 43/48 (90%)，在未见测试初态却骤降到 22/100（同期专家 96/100）！诊断显示模型在最后 25 mm 几乎不做横向反馈纠偏，单纯在做小样本 BC 初态记忆。</td><td>3 图 + 视频</td></tr><tr data-stage="stage5"><td><a href="#E15" class="jump-pill">E15</a></td><td><span class="badge" style="color:#9333ea;background:#faf5ff;border-color:#9333ea33">V · 强策略介入</span></td><td><strong>强预训练 3D 策略（SAM2Act）局部体素粗化因果介入实验</strong></td><td>终于拿到直接闭环因果证据！冻结官方发布的 RLBench 强策略 SAM2Act，仅在重投影渲染前对关键部位（圆环+目标柱顶）局部体素粗化 10 mm，Insert Peg 成功率从 92% (69/75) 显著跌至 68% (51/75)，而对等体积非关键区做完全相同的 10 mm 粗化仍为 93% (70/75, p=0.0001)！更深层的机制分析发现：失效并非末段对准微调不够，而是粗化在抓起瞬间把关键“圆环偏航角 (&gt;5° 占 64%)”读歪了，且后续放置关键帧不会重新校准！</td><td>4 图 + 视频</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 class="sec-h">三、逐个实验图文详析（E01 → E15）</h2>
+    <section id="E01" class="exp-card" data-stage="stage1" data-search="e01 e01 · 合成细圆柱采样对比与权重定律验证 均匀 fps 在 n=128/2048 时只给 1–10 mm 细圆柱分到 ~3 / 16–31 个点（占比仅 1–2%）；层次化 lod 采样 (weighted_fps_hier) 将 1 mm 覆盖率相对 fps 提升 ×3.7 (0.94)，且当结构 ≤2 mm 时，传感分辨率成为首要上限。 作为整个项目的基准实验（对应 prelim_plan p1），需要在一个几何与标签完全可控的光线投射桌面场景里（`0.8×0.6 m` 桌面、干扰方盒、一根躺桌细圆柱、一根倾斜悬空 `20–60°` 细圆柱、夹爪两指，搭配 224×224 场景相机与 128×128 腕部相机），定量检验三件事：（1）均匀 fps 究竟会在细结构上丢掉多少点；（2）proposal 里的扭曲距离公式 `max(w_ee, w_thin, w_task)` 是否存在数值缺陷；（3）`w²`（表面）/ `w`（细线）点密度缩放规律以及可复用采样库 `src/lodsampling` 的正确性。 1) **证实 proposal 原公式缺陷并修复**：`max` 会掩盖层级结构；桌面噪声下 knn 线性度让桌面权重升到 `~0.3` 导致 `74%` 预算滞留桌面。必须改用**分层预算配额 (`weighted_fps_hier`)**。
+2) 建立了完整可测试的 `src/lodsampling`（10 种采样器，`39/39` 单元测试通过），成为后续所有实验的底层采样工具库。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#2563eb;background:#eff6ff;border-color:#2563eb44">I · 管线审计</span>    <span class="meta-chip">已完成 · CPU (<code>envs/win-p1</code>, 39 tests pass)</span>    <span class="meta-chip"><code>experiments/E01_synthetic_sampling/</code></span>  </div>  <h2>E01 · 合成细圆柱采样对比与权重定律验证</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>均匀 FPS 在 N=128/2048 时只给 1–10 mm 细圆柱分到 ~3 / 16–31 个点（占比仅 1–2%）；层次化 LoD 采样 (weighted_fps_hier) 将 1 mm 覆盖率相对 FPS 提升 ×3.7 (0.94)，且当结构 ≤2 mm 时，传感分辨率成为首要上限。</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>作为整个项目的基准实验（对应 PRELIM_PLAN P1），需要在一个几何与标签完全可控的光线投射桌面场景里（<code>0.8×0.6 m</code> 桌面、干扰方盒、一根躺桌细圆柱、一根倾斜悬空 <code>20–60°</code> 细圆柱、夹爪两指，搭配 224×224 场景相机与 128×128 腕部相机），定量检验三件事：（1）均匀 FPS 究竟会在细结构上丢掉多少点；（2）proposal 里的扭曲距离公式 <code>max(w_ee, w_thin, w_task)</code> 是否存在数值缺陷；（3）<code>w²</code>（表面）/ <code>w</code>（细线）点密度缩放规律以及可复用采样库 <code>src/lodsampling</code> 的正确性。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>方法 / 直径</th><th>N=512 覆盖率 (1 mm)</th><th>N=1024 覆盖率 (1 mm)</th><th>核心现象</th></tr></thead><tbody><tr><td>均匀 FPS (<code>fps_xyz</code>)</td><td>0.18 (5.8 点)</td><td>0.27 (8.9 点)</td><td>只按几何跨度布点，1 mm 与 10 mm 点数几乎相同</td></tr><tr><td>工作区裁剪 + FPS (<code>fps_xyz_crop</code>)</td><td>0.31</td><td>0.46 (16.2 点)</td><td>裁剪带来 ~1.7–2× 提升</td></tr><tr><td>夹爪球局部锚点 (<code>global+gripper</code>)</td><td>0.20</td><td>0.28</td><td>若工具较长、手在后方则收益有限</td></tr><tr><td>层次化 LoD (<code>weighted_fps_hier</code>)</td><td>0.82</td><td>0.94 (×3.7 vs FPS)</td><td>分层配额 (40% 物体 + 20% 夹爪) 避免被桌面/ε稀释</td></tr><tr><td>分割掩码 FPS (<code>mask_fps</code>)</td><td>0.96</td><td>1.00</td><td>无传感缺失时的理想分配上限</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e01_qual_3d_samplers.png" alt="图 E01-1：同一 2 mm 细圆柱场景在 N=512 下的 4 种采样器 3D 点云实拍对比（新生成定性图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E01-1：同一 2 mm 细圆柱场景在 N=512 下的 4 种采样器 3D 点云实拍对比（新生成定性图）</div><div class="fig-cap">红色点为两根 2 mm 关键细圆柱（桌面一根 + 空中一根），橙色为干扰盒，蓝色为夹爪手指，灰色为桌面。左起均匀 FPS 把大量点浪费在桌面背景上（仅命中 7/512 点，覆盖率 0.19）；右侧层次化 LoD 与 mask FPS 将绝大多数预算聚焦在目标圆柱上（覆盖率跃升至 0.79 / 0.97）。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e01_coverage_vis.png" alt="图 E01-2：1 / 2 / 5 / 10 mm 四种直径在不同预算 N=128–2048 下的可见点覆盖率曲线" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E01-2：1 / 2 / 5 / 10 mm 四种直径在不同预算 N=128–2048 下的可见点覆盖率曲线</div><div class="fig-cap">横轴为总点数 N（2^7 到 2^11），纵轴为 5 mm 半径内可见关键结构覆盖率。蓝线/绿线/红线（均匀 FPS、随机采样、体素采样）在 N=512 时都徘徊在 0.1–0.2；黄绿/粉色虚线（层次化 LoD / mask FPS）在 N=512–1024 即趋近饱和。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e01_on_target_count.png" alt="图 E01-3：落在关键细圆柱 5 mm 范围内的真实命中点数（对数纵轴）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E01-3：落在关键细圆柱 5 mm 范围内的真实命中点数（对数纵轴）</div><div class="fig-cap">直观显示蓝线 (<code>fps_xyz</code>) 对 1 mm 与 10 mm 圆柱在 N=128 时都只有约 3 个点，证明 FPS 吃亏于“短小物体占总几何跨度比例低”；对 ≤2 mm，原始相机点云总共只有约 54 个点（青色虚线为传感上限）。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>1) <strong>证实 proposal 原公式缺陷并修复</strong>：<code>max</code> 会掩盖层级结构；桌面噪声下 kNN 线性度让桌面权重升到 <code>~0.3</code> 导致 <code>74%</code> 预算滞留桌面。必须改用<strong>分层预算配额 (<code>weighted_fps_hier</code>)</strong>。<br>2) 建立了完整可测试的 <code>src/lodsampling</code>（10 种采样器，<code>39/39</code> 单元测试通过），成为后续所有实验的底层采样工具库。</p></div></div></section><section id="E02" class="exp-card" data-stage="stage1" data-search="e02 e02 · mimicgen（adapt3r / dp3 管线）真实点云审计 在 adapt3r 默认管线里，threading 任务对准与插入阶段的针尖、针身和圆环在送入采样器之前就已经只剩 ≈0 个点——真正的瓶颈在“32×32 网格降采样 + 机械手系 z&gt;0 裁剪”，而不是后段的 fps。 e01 说明如果输入点云里有细结构，lod 采样能有效保留它们。e02 紧接着检查真正在用的策略代码（`third_party/adapt3r`）在 mimicgen `threading_d1`（穿针）和 `square_d1`（套方螺母）上送给采样器的究竟是什么点云。通过阅读源码确认：adapt3r 先跑 clip rn50 拿特征图（128 px 输入经 stride=4 变成 32×32 特征格），再把深度反投影的 xyz 图用**最近邻重采样到 32×32**（每相机仅 1024 点），并默认开启 `do_hand_crop: true`（只保留手爪坐标系 `z &gt; 0` 即“夹爪前方/下方”的点）。 1) **定位了一个可直接写进报告的源码级机制**：不关掉 `do_hand_crop`、不改用全分辨率点云（`encoder=dp3` 或解耦 xyz 与特征网格），在 adapt3r 默认管线上换任何采样器或扫 n 都是无效功。
+2) 顺带发现了渲染边界锯齿导致少量‘空中点’贴到桌面假标签的问题，已在 `clean_edge_labels` 中彻底修复（假点由 335 降为 4）。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#2563eb;background:#eff6ff;border-color:#2563eb44">I · 管线审计</span>    <span class="meta-chip">已完成 · WSL + CPU (<code>96</code> <code>.npz</code> 样本已导出)</span>    <span class="meta-chip"><code>experiments/E02_mimicgen_audit/</code></span>  </div>  <h2>E02 · MimicGen（Adapt3R / DP3 管线）真实点云审计</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>在 Adapt3R 默认管线里，Threading 任务对准与插入阶段的针尖、针身和圆环在送入采样器之前就已经只剩 ≈0 个点——真正的瓶颈在“32×32 网格降采样 + 机械手系 z&gt;0 裁剪”，而不是后段的 FPS。</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>E01 说明如果输入点云里有细结构，LoD 采样能有效保留它们。E02 紧接着检查真正在用的策略代码（<code>third_party/Adapt3R</code>）在 MimicGen <code>threading_d1</code>（穿针）和 <code>square_d1</code>（套方螺母）上送给采样器的究竟是什么点云。通过阅读源码确认：Adapt3R 先跑 CLIP RN50 拿特征图（128 px 输入经 stride=4 变成 32×32 特征格），再把深度反投影的 xyz 图用<strong>最近邻重采样到 32×32</strong>（每相机仅 1024 点），并默认开启 <code>do_hand_crop: true</code>（只保留手爪坐标系 <code>z &gt; 0</code> 即“夹爪前方/下方”的点）。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>阶段 / 管线变体 (Threading)</th><th>Full 256px</th><th>Full 128px</th><th>Adapt3R 32×32 (不裁剪)</th><th>Adapt3R 默认 (32×32 + 手裁剪)</th></tr></thead><tbody><tr><td>Needle (整针) align 期均值</td><td>180 点</td><td>46.8 点</td><td>2.5 点</td><td><strong>0.0 点</strong>（直接被切光）</td></tr><tr><td>Needle tip (针尖) insert 期均值</td><td>~12 点</td><td>3.8–5.2 点</td><td>0.2 点</td><td><strong>0.0 点</strong></td></tr><tr><td>Ring rim (圆环边) align 期均值</td><td>89 点</td><td>23.0 点</td><td>1.6 点</td><td><strong>0.1 点</strong></td></tr><tr><td>Square (腕部 vs 场景看螺母边缘)</td><td>—</td><td>腕部 1056 / 场景 247</td><td>—</td><td>Square 腕部无遮挡，Threading 腕部被针柄全挡</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e02_cloud_amputation.png" alt="图 E02-1：Threading 对准帧 3D 点云前后对比（Full 128×128 vs. Adapt3R 默认输入）与存活点数柱状图（新生成定性图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E02-1：Threading 对准帧 3D 点云前后对比（Full 128×128 vs. Adapt3R 默认输入）与存活点数柱状图（新生成定性图）</div><div class="fig-cap">左图是 128×128 双相机原始点云，红色针身/针尖、橙色圆环清晰可见；中图是经过 Adapt3R 默认 <code>32×32 + hand z&gt;0 crop</code> 后的真实输入：针身、针尖、针柄全都变成 0 个点，只剩三脚架和 1 个圆环边缘点；右图定量对比从 256 px 到默认管线的级联断崖。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e02_debug_threading.png" alt="图 E02-2：Threading 演示在不同时间步（t=32 抓取 / t=113 对准 / t=137 插入）的双视角 RGB 与部件掩码" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E02-2：Threading 演示在不同时间步（t=32 抓取 / t=113 对准 / t=137 插入）的双视角 RGB 与部件掩码</div><div class="fig-cap">每组左侧为场景相机 <code>agentview</code>，右侧为腕部相机 <code>eye_in_hand</code>。清晰可见：在穿针时腕部相机视角里针柄几乎堵死画面，根本看不到细针尖和圆环；因此 E02 直接证明‘双相机配额’思路更适合 Square，不适合 Threading。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e02_debug_square.png" alt="图 E02-3：Square 任务双视角渲染与部件分割（方螺母内环与方柱）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E02-3：Square 任务双视角渲染与部件分割（方螺母内环与方柱）</div><div class="fig-cap">对比之下，Square 任务中腕部相机清晰看到螺母边沿（<code>1056</code> 点 vs 场景相机 <code>247</code> 点），说明腕部视角能否提供高细节取决于工具是否自遮挡。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e02_counts_vs_res.png" alt="图 E02-4：各关键部件原始可见点数随图像分辨率（84 / 128 / 256 px）及裁剪开关的变化曲线" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E02-4：各关键部件原始可见点数随图像分辨率（84 / 128 / 256 px）及裁剪开关的变化曲线</div><div class="fig-cap">横轴为分辨率设置，纵轴为单帧点数。紫色与红色虚线显示关闭 hand_crop 才能保住针和环；即使在 128 px 下，针尖在全图中也只有 3–5 个点。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>1) <strong>定位了一个可直接写进报告的源码级机制</strong>：不关掉 <code>do_hand_crop</code>、不改用全分辨率点云（<code>encoder=dp3</code> 或解耦 xyz 与特征网格），在 Adapt3R 默认管线上换任何采样器或扫 N 都是无效功。<br>2) 顺带发现了渲染边界锯齿导致少量‘空中点’贴到桌面假标签的问题，已在 <code>clean_edge_labels</code> 中彻底修复（假点由 335 降为 4）。</p></div></div></section><section id="E03" class="exp-card" data-stage="stage1" data-search="e03 e03 · 本机 rtx 4060 训练开销标定与多核数据处理脚本 跑通 adapt3r + diffusion policy 全套训练/评估链路（修复 mujoco 2.3.7、glx、dataloader 抽象 socket 三个工程坑）；单机跑完整 1000 条示范三档 n 扫描需要 ~67 gpu 小时，超出本机阈值需上 chtc 或缩减，且前 2 epoch 各 n 损失完全一致。 正式做策略训练消融（原 p4）前，必须先用真实训练代码跑通小样本基准，实测 rtx 4060 8 gb 显存、11 gb wsl 内存及 `/mnt/d` 硬盘 i/o 下的单 epoch 耗时、checkpoint 磁盘膨胀以及多进程预处理吞吐，并写出免改第三方代码的 `launch.py` 与分片并行工具。 1) 打通了全套本地训练与多进程 hdf5 渲染加速（12 进程处理 100 条仅需 19 分钟，全量 1000 条预估 3.2 h / 34 gb）。
+2) 证明早期盲训 67 小时既不现实也没有意义，引导团队转向先精准排查真实传感极限与数据基线。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#2563eb;background:#eff6ff;border-color:#2563eb44">I · 管线审计</span>    <span class="meta-chip">已完成 · WSL GPU (<code>envs</code> + 数据管线跑通)</span>    <span class="meta-chip"><code>experiments/E03_train_cost/</code></span>  </div>  <h2>E03 · 本机 RTX 4060 训练开销标定与多核数据处理脚本</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>跑通 Adapt3R + Diffusion Policy 全套训练/评估链路（修复 MuJoCo 2.3.7、GLX、DataLoader 抽象 socket 三个工程坑）；单机跑完整 1000 条示范三档 N 扫描需要 ~67 GPU 小时，超出本机阈值需上 CHTC 或缩减，且前 2 epoch 各 N 损失完全一致。</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>正式做策略训练消融（原 P4）前，必须先用真实训练代码跑通小样本基准，实测 RTX 4060 8 GB 显存、11 GB WSL 内存及 <code>/mnt/d</code> 硬盘 I/O 下的单 epoch 耗时、checkpoint 磁盘膨胀以及多进程预处理吞吐，并写出免改第三方代码的 <code>launch.py</code> 与分片并行工具。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>测速项 (100 demos, batch=64)</th><th>实测耗时 / 占用</th><th>工程意义</th></tr></thead><tbody><tr><td>DataLoader 纯读盘 (4 vs 0 workers)</td><td>0.103 s vs 0.213 s / batch</td><td>100 条尺度下 4 worker I/O 不是瓶颈；需抽象 socket 避免 drvfs 报错</td></tr><tr><td>稳态训练速度 (<code>N=128 / 512 / 2048</code>)</td><td>0.152 / 0.179 / 0.310 s/batch</td><td>N=512 默认 feat 模式 <code>0.197 s/batch</code> (<code>1.13 min/epoch</code>)</td></tr><tr><td>显存峰值（扣除 ~2.24 GB 基线）</td><td>~2.3 GB (<code>N≤512</code>) / ~3.1 GB (<code>N=2048</code>)</td><td>8 GB 4060 显存裕量充足；但 1.12 GB/ckpt 若全存将占 13.4 GB/run</td></tr><tr><td>完整 P4 3-Run (1000 demos × 102 ep)</td><td><strong>~67 GPU-h</strong> (缩减版 ~8.6–14.8 h)</td><td>超过 24 h 本机预算门槛，促成先诊断感知/数据瓶颈再大训</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e03_speed_vram.png" alt="图 E03-1：DataLoader 吞吐、不同点预算 N 下的单步耗时与显存峰值（新生成汇总图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E03-1：DataLoader 吞吐、不同点预算 N 下的单步耗时与显存峰值（新生成汇总图）</div><div class="fig-cap">左图比较纯数据加载与 <code>N=128/512/2048</code> 完整训练步耗时，可见 <code>N=2048</code> 时延迟翻倍到 <code>0.310 s/batch</code>；右图显示显存均安全落在 8 GB 卡内，并标注出重要副产物：N=128/512/2048 在前两个 epoch 的训练 loss 竟保留到 5 位有效数字完全相同（印证 E02 点云无效）。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e03_p4_budget_and_disk.png" alt="图 E03-2：四种实验规模的 3-Run GPU 总时长预估 vs. 24 h 阈值，以及当前磁盘构成（新生成汇总图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E03-2：四种实验规模的 3-Run GPU 总时长预估 vs. 24 h 阈值，以及当前磁盘构成（新生成汇总图）</div><div class="fig-cap">左图清楚解释为什么团队决定不盲目在本机开跑完整 1000 条×102 epoch（67.5 GPU-h 远超红色 24h 上限），而改用诊断实验与 CHTC/缩减设置；右图解释项目磁盘主要被 <code>third_party/.venv (9.5 GB)</code> 和 <code>data (6.8 GB)</code> 占用。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>1) 打通了全套本地训练与多进程 HDF5 渲染加速（12 进程处理 100 条仅需 19 分钟，全量 1000 条预估 3.2 h / 34 GB）。<br>2) 证明早期盲训 67 小时既不现实也没有意义，引导团队转向先精准排查真实传感极限与数据基线。</p></div></div></section><section id="E04" class="exp-card" data-stage="stage2" data-search="e04 e04 · sapien 真实感双目结构光深度物理探针 真实感 d415 主动红外双目深度存在尖锐的像素宽度 s 型悬崖（w50 ≈ 6 px：≤4.5 px 基本全丢，≥7.6 px 保留 76–94%）；最致命的是：丢失像素并非变为空洞，而是被 sgm 填成了后方桌面背景深度（误差 +87–160 mm）！ 审稿意见核心质疑之一是‘真实深度里细结构到底在哪丢失’。我们在 sapien 3 搭了并排摆放的 `1 / 2 / 5 mm` 细圆柱桌面场景，用 gpu cuda sgm (`stereodepthsensor`, 7×7 census 匹配窗) 模拟 realsense d415（有源散斑，0.3–0.6 m）和 d405（近距有源/被动对比，0.1–0.6 m），将传感器误差从采样误差中彻底解耦。 1) **证实传感丢失是独立的前置误差源**：在采样预算发生作用之前，细到 `≤4.5 px` 的结构就已经被主动双目硬件/sgm 算法抹成背景点。
+2) 这给出了可直接用于 mimicgen 降质实验的标定 s-curve 公式（已在 e10 中正式启用）。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#0d9488;background:#f0fdfa;border-color:#0d948844">II · 传感极限</span>    <span class="meta-chip">已完成 · Windows RTX 4060 (<code>envs/sapien</code>)</span>    <span class="meta-chip"><code>experiments/E04_stereo_depth_probe/</code></span>  </div>  <h2>E04 · SAPIEN 真实感双目结构光深度物理探针</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>真实感 D415 主动红外双目深度存在尖锐的像素宽度 S 型悬崖（w50 ≈ 6 px：≤4.5 px 基本全丢，≥7.6 px 保留 76–94%）；最致命的是：丢失像素并非变为空洞，而是被 SGM 填成了后方桌面背景深度（误差 +87–160 mm）！</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>审稿意见核心质疑之一是‘真实深度里细结构到底在哪丢失’。我们在 SAPIEN 3 搭了并排摆放的 <code>1 / 2 / 5 mm</code> 细圆柱桌面场景，用 GPU CUDA SGM (<code>StereoDepthSensor</code>, 7×7 census 匹配窗) 模拟 RealSense D415（有源散斑，0.3–0.6 m）和 D405（近距有源/被动对比，0.1–0.6 m），将传感器误差从采样误差中彻底解耦。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>圆柱在深度图中的像素宽度</th><th>D415 主动散斑 5 mm 内正确率</th><th>典型失效距离 / 直径</th><th>失效表现</th></tr></thead><tbody><tr><td>≤ 4.5 px</td><td><strong>0–10%</strong>（几乎全丢）</td><td>1 mm @ 0.3–0.6 m；2 mm @ 0.45–0.6 m</td><td>约 88% 像素拿到桌面背景深度 (+90~160 mm)</td></tr><tr><td>6–7 px（S 曲线拐点）</td><td><strong>~50%</strong></td><td>2 mm @ 0.3 m (56%)</td><td>圆柱一半断续失真，伴随边缘投影阴影空洞</td></tr><tr><td>≥ 7.6 px</td><td><strong>76–94%</strong></td><td>5 mm @ 0.3–0.6 m</td><td>稳定保留；关闭散斑噪声几乎不改变曲线</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e04_d415_0.3m.png" alt="图 E04-1：D415 主动散斑在 0.3 m 处对 5 / 2 / 1 mm 细杆的四联图（散斑红外 / 理想深度 / 双目深度 / 误差）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E04-1：D415 主动散斑在 0.3 m 处对 5 / 2 / 1 mm 细杆的四联图（散斑红外 / 理想深度 / 双目深度 / 误差）</div><div class="fig-cap">左1是左目红外散斑图；左2是真值深度（可见三根细杆从左到右为 5、2、1 mm）；左3是 SGM 双目输出——<strong>1 mm 细杆彻底蒸发，2 mm 细杆断断续续</strong>；右1误差图显示红色正误差，说明细杆像素被匹配成了后方远处的桌面深度。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e04_retention_scurve.png" alt="图 E04-2：不同圆柱直径与距离塌缩到“图像像素宽度 (px)”后的 S 型保留率曲线" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E04-2：不同圆柱直径与距离塌缩到“图像像素宽度 (px)”后的 S 型保留率曲线</div><div class="fig-cap">所有点完美落在同一条以 <code>~6 px</code> 为中心的 S 曲线上，恰好对应 SGM 的 <code>7×7</code> 匹配窗口尺度；同时证明关掉红外散斑噪声 (<code>nonoise</code>) 曲线重合，说明丢失源于匹配窗几何物理而非随机噪声。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e04_d405_active_vs_passive.png" alt="图 E04-3：近距 D405 在 0.2 m 下“有源散斑（上）”vs.“关闭投射器的被动双目（下）”对照" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E04-3：近距 D405 在 0.2 m 下“有源散斑（上）”vs.“关闭投射器的被动双目（下）”对照</div><div class="fig-cap">上面有源模式 1–2 mm 杆仍受损，下面关掉散斑仅凭高对比度纹理的被动模式却保留了三根细杆（但边缘被加粗约 2 倍）。这一物理洞察直接启发了 E06 里的关键对照。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>1) <strong>证实传感丢失是独立的前置误差源</strong>：在采样预算发生作用之前，细到 <code>≤4.5 px</code> 的结构就已经被主动双目硬件/SGM 算法抹成背景点。<br>2) 这给出了可直接用于 MimicGen 降质实验的标定 S-curve 公式（已在 E10 中正式启用）。</p></div></div></section><section id="E05" class="exp-card" data-stage="stage2" data-search="e05 e05 · robo3r 论文“1.5 mm 细结构重建”宣称复现与分层审计 完整复现了 robo3r 论文的全局 l1 (6.4 mm)，但揭穿了两点关键事实：（1）82% 像素是桌面，物体误差中位数其实高达 ~17 mm；（2）官方测试集里有效非遮挡 &lt;2 mm 像素只有 0.009%，根本无法验证 1.5 mm 宣称。 文献调研中 robo3r 宣称其前馈单目 3d 重建能还原细至 1.5 mm 的机械臂抓握与桌面细结构。如果单靠前馈深度/点云重建模型就能把 1–2 mm 物体测准，是否就不需要传感或 lod 改进了？我们下载其两个公开测试集（共 2,000 场景）并按像素宽度和物理毫米宽度做了严格分层统计。 1) **不能用 robo3r 测试集评估毫米级精细操作**——论文全图 6 mm 是被 82% 的桌面像素稀释出的假象，精细基准必须按 `0.1–0.6 m` 操作距离自己构造。
+2) 前馈单图模型用“厘米级偏移”换掉了“丢点”，因此精确几何测量与多视角/历史维护依然必要。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#0d9488;background:#f0fdfa;border-color:#0d948844">II · 传感极限</span>    <span class="meta-chip">已完成 · Windows (<code>envs/robo3r</code>, 只推理)</span>    <span class="meta-chip"><code>experiments/E05_robo3r_thin/</code></span>  </div>  <h2>E05 · Robo3R 论文“1.5 mm 细结构重建”宣称复现与分层审计</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>完整复现了 Robo3R 论文的全局 L1 (6.4 mm)，但揭穿了两点关键事实：（1）82% 像素是桌面，物体误差中位数其实高达 ~17 mm；（2）官方测试集里有效非遮挡 &lt;2 mm 像素只有 0.009%，根本无法验证 1.5 mm 宣称。</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>文献调研中 Robo3R 宣称其前馈单目 3D 重建能还原细至 1.5 mm 的机械臂抓握与桌面细结构。如果单靠前馈深度/点云重建模型就能把 1–2 mm 物体测准，是否就不需要传感或 LoD 改进了？我们下载其两个公开测试集（共 2,000 场景）并按像素宽度和物理毫米宽度做了严格分层统计。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>评测分层 / 指标</th><th>全图均值 (论文协议)</th><th>物体表面 (仅占 3.9% 像素)</th><th>1–2 px 细边 (约 3–6 mm)</th><th>&gt;16 px 大面</th></tr></thead><tbody><tr><td>全局 L1 / |dz|&lt;5 mm 命中率</td><td>6.4 mm (vs 论文 6 mm)</td><td>L1 = <strong>16.4 mm</strong> (3D 中位 <strong>~17 mm</strong>)</td><td>|dz|&lt;5mm 仅 <strong>13%</strong></td><td>28%</td></tr><tr><td>去掉物体整体深度偏移后的局部残差</td><td>—</td><td>—</td><td><strong>11.7 mm</strong> (30% &lt; 5 mm)</td><td>4.5 mm (53% &lt; 5 mm)</td></tr><tr><td>背景回填比例 (<code>bgfill%</code>) / <code>&lt;2 mm</code> 占比</td><td>桌面占 82% 拉低均值</td><td><code>&lt;2 mm</code> 非遮挡仅 <strong>0.009%</strong> (9.3k px)</td><td>6–9% (很少填平，但整体漂移 cm 级)</td><td>—</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e05_census.png" alt="图 E05-1：Robo3R 官方两大测试集 (`grip` / `not-in-gripper`) 16,000 张图的物体尺度分布普查" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E05-1：Robo3R 官方两大测试集 (`grip` / `not-in-gripper`) 16,000 张图的物体尺度分布普查</div><div class="fig-cap">柱状图显示相机中位距离 1.11 m (<code>1 px ≈ 2.9 mm</code>)，测试集里几乎全是大块玩具、杯子和 1–2 cm 圆柱，物理宽度 <code>&lt;2 mm</code> 的无遮挡像素只占全物体的万分之九（根本测不了 1.5 mm 细节）。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e05_recall_vs_width.png" alt="图 E05-2：Robo3R (wQpos / woQpos) 与 π3 基线在不同像素/物理宽度分层下的 5 mm 点云召回率与误差曲线" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E05-2：Robo3R (wQpos / woQpos) 与 π3 基线在不同像素/物理宽度分层下的 5 mm 点云召回率与误差曲线</div><div class="fig-cap">与双目的“垂直悬崖”不同，Robo3R 误差随变细平缓上升；然而哪怕在最粗的 <code>&gt;16 px</code> 物体上 5 mm 内精度也只有不到 30%，整体仍是厘米级误差，远达不到毫米级精密插入需要。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e05_qual_examples.png" alt="图 E05-3：随机抽取含细边缘场景的 Robo3R 预测掩码与深度残差定性图" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E05-3：随机抽取含细边缘场景的 Robo3R 预测掩码与深度残差定性图</div><div class="fig-cap">直观展示典型失败模式：不像双目那样抹平为空洞，而是给出“看似完整但整片前后偏掉 1–2 cm 或形状错误”的点云（例如细刀片或细手柄被整体推向桌面深度）。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>1) <strong>不能用 Robo3R 测试集评估毫米级精细操作</strong>——论文全图 6 mm 是被 82% 的桌面像素稀释出的假象，精细基准必须按 <code>0.1–0.6 m</code> 操作距离自己构造。<br>2) 前馈单图模型用“厘米级偏移”换掉了“丢点”，因此精确几何测量与多视角/历史维护依然必要。</p></div></div></section><section id="E06" class="exp-card" data-stage="stage2" data-search="e06 e06 · 深度修复模型与学习立体匹配能否救回主动双目细杆 在 d415 主动红外散斑下，foundationstereo (vit-s/l)、swindrnet、cdm 均无法救回 &lt;6 px 细杆（5 mm 正确率 0.02–0.06，且背景填平恶化到 0.94–1.00）；只有关掉红外投射器跑被动双目 + foundationstereo 能保住细杆（0.69 且无加粗）！ 既然 e04 发现传统 sgm 在主动散斑下丢掉 `&lt;6 px` 细杆，一个自然的问题是：换成最强的深度学习双目匹配（nvlabs foundationstereo）或 rgb-d 深度修复网络（dreds swindrnet、bytedance cdm），能把消失的细杆恢复出来吗？我们在 e04 场景上扩展出 `0.5 / 1 / 2 / 3 / 5 / 8 mm` 六种直径、84 帧完整多模态数据，同时加入“关闭红外投射器（被动双目）”强对照。 1) 测量退化不能指望下游深度补全网络白白救回，它是独立误差项。
+2) 对真实机器人硬件给出了明确建议：近距高纹理场景下**关闭主动红外投射器 + foundationstereo** 是唯一能大幅保留 1–2 mm 细杆的感知配置。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#0d9488;background:#f0fdfa;border-color:#0d948844">II · 传感极限</span>    <span class="meta-chip">已完成 · Windows (<code>envs/r4_torch</code>, 84 帧对比)</span>    <span class="meta-chip"><code>experiments/E06_depth_restore/</code></span>  </div>  <h2>E06 · 深度修复模型与学习立体匹配能否救回主动双目细杆</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>在 D415 主动红外散斑下，FoundationStereo (ViT-S/L)、SwinDRNet、CDM 均无法救回 &lt;6 px 细杆（5 mm 正确率 0.02–0.06，且背景填平恶化到 0.94–1.00）；只有关掉红外投射器跑被动双目 + FoundationStereo 能保住细杆（0.69 且无加粗）！</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>既然 E04 发现传统 SGM 在主动散斑下丢掉 <code>&lt;6 px</code> 细杆，一个自然的问题是：换成最强的深度学习双目匹配（NVlabs FoundationStereo）或 RGB-D 深度修复网络（DREDS SwinDRNet、ByteDance CDM），能把消失的细杆恢复出来吗？我们在 E04 场景上扩展出 <code>0.5 / 1 / 2 / 3 / 5 / 8 mm</code> 六种直径、84 帧完整多模态数据，同时加入“关闭红外投射器（被动双目）”强对照。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>方法 (D415 场景)</th><th>&lt;6 px 正确率 (5 mm 内)</th><th>S 曲线中点 w50</th><th>&lt;6 px 背景填平率 (<code>bg-filled</code>)</th><th>核心表现</th></tr></thead><tbody><tr><td>原始 SGM (有源散斑)</td><td>0.05</td><td>5.9 px</td><td>0.88</td><td>低于 6 px 迅速丢失并填平</td></tr><tr><td>FoundationStereo ViT-S / ViT-L (有源)</td><td>0.02</td><td>≥ 6.0 px</td><td>0.94–<strong>1.00</strong></td><td>1/4 分辨率代价体分辨率不够，ViT-L 全分辨甚至抹平 5 mm 杆</td></tr><tr><td>SwinDRNet (DREDS) / Hole-fill</td><td>0.02–0.05</td><td>≥ 6.0 px</td><td>0.95–1.00</td><td>把原残留空洞也填成背景</td></tr><tr><td>CDM (D435 模型)</td><td>0.06</td><td>—</td><td>0.77</td><td>从 RGB 看见杆不填平，但产生 <strong>20–45 mm 系统偏移</strong> 与光晕</td></tr><tr><td><strong>关闭投射器：被动双目 + FS</strong></td><td><strong>0.69</strong> (raw SGM 0.64)</td><td>左移至 <code>&lt;3 px</code></td><td><strong>接近 0</strong></td><td>去除了被动 SGM 的 2× 加粗，2 mm+ 全保住、0.3 m 保住 1 mm</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e06_d415_models_crop.png" alt="图 E06-1：D415 有源 0.3 m 下 5/2/1 mm 细杆在各修复/立体模型下的局部裁切对比" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E06-1：D415 有源 0.3 m 下 5/2/1 mm 细杆在各修复/立体模型下的局部裁切对比</div><div class="fig-cap">依次展示真值、raw SGM、Hole-fill、SwinDRNet、CDM、FoundationStereo ViT-S/L。红色越深代表深度被拉到背景：清晰可见 FS ViT-L 与 SwinDRNet 反把细杆抹得更平，CDM 虽保留了细杆轮廓却整体偏近 20–45 mm（亮蓝/青色）。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e06_scurve_active_vs_passive.png" alt="图 E06-2：有源 D415 散斑（左）vs. 关闭投射器被动 D415（右）各模型 S 型正确率曲线对比" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E06-2：有源 D415 散斑（左）vs. 关闭投射器被动 D415（右）各模型 S 型正确率曲线对比</div><div class="fig-cap">左图所有有源曲线都在 <code>w50 ≈ 6 px</code> 处掉到底；右图关掉散斑后，蓝色/橙色 FoundationStereo 曲线大幅左移，在 3–5 px 仍接近 1.0，证实丢结构元凶是<strong>散斑图+匹配窗</strong>而非缺乏学习先验。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e06_bgfill_d415.png" alt="图 E06-3：不同像素宽度下各方法的“背景填平比例 (bg-filled)”曲线" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E06-3：不同像素宽度下各方法的“背景填平比例 (bg-filled)”曲线</div><div class="fig-cap">实线直观证明大多数深度学习修复/补全模型在 <code>&lt;6 px</code> 处背景填平率比原始 SGM (0.88) 更高 (逼近 1.0)，因为它们默认用周围平滑桌面邻域去填充不确定边缘。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>1) 测量退化不能指望下游深度补全网络白白救回，它是独立误差项。<br>2) 对真实机器人硬件给出了明确建议：近距高纹理场景下<strong>关闭主动红外投射器 + FoundationStereo</strong> 是唯一能大幅保留 1–2 mm 细杆的感知配置。</p></div></div></section><section id="E07" class="exp-card" data-stage="stage3" data-search="e07 e07 · 时序锚点与遮挡记忆离线检验（未来末端 vs. 目标锚点） “提前看未来 k 步的夹爪位置”在穿针任务上几乎无效（仅提升到 0.14–0.32），因为夹爪握住针柄、始终离针尖和圆环有 ~13.6 cm！反倒是“当前夹爪 + 静态目标锚点 (`now+goal`)”在对齐/插入期直接把覆盖率拉到 0.91–0.97；而跨帧遮挡记忆若没有按部件分别做刚体变换会立刻错位。 回到 lod 采样核心问题：如果不依赖仿真器特权物体的真实标签，时序信息能不能帮我们选准该加密的区域？在 mimicgen *threading* 和 *square* 各 5 条演示（reach → transport → align → insert 全阶段，n=512，局部 8 cm 球占 50% 预算）上对比两类时序机制：（1）**未来夹爪锚点** (`fut4/8/16`, 未来轨迹 `path16`) vs. **静态目标锚点** (`goal` / `now+goal`)；（2）在全遮挡窗口 `gap=2..16` 下，比较静止假设 (`mem_id`)、跟手刚体 (`mem_ee`) 与分部件真值运动 (`mem_gt`) 三种记忆缓存方法。 1) 打破“多看未来几步机械爪位置就能加密交互区”的直觉误区——工具操作中抓握点与交互尖端往往相距十余厘米。
+2) 必须把锚点建在**交互端（工具尖端）**和**目标端（孔口/圆环）**，并且遮挡记忆需要“拿着走 vs 桌面上不动”的部件区分。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#16a34a;background:#f0fdf4;border-color:#16a34a44">III · 锚点配额</span>    <span class="meta-chip">已完成 · CPU (<code>envs/win-p1</code>, 1,215 frames, suit 46/46)</span>    <span class="meta-chip"><code>experiments/E07_temporal_anchor/</code></span>  </div>  <h2>E07 · 时序锚点与遮挡记忆离线检验（未来末端 vs. 目标锚点）</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>“提前看未来 k 步的夹爪位置”在穿针任务上几乎无效（仅提升到 0.14–0.32），因为夹爪握住针柄、始终离针尖和圆环有 ~13.6 cm！反倒是“当前夹爪 + 静态目标锚点 (<code>now+goal</code>)”在对齐/插入期直接把覆盖率拉到 0.91–0.97；而跨帧遮挡记忆若没有按部件分别做刚体变换会立刻错位。</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>回到 LoD 采样核心问题：如果不依赖仿真器特权物体的真实标签，时序信息能不能帮我们选准该加密的区域？在 MimicGen *Threading* 和 *Square* 各 5 条演示（reach → transport → align → insert 全阶段，N=512，局部 8 cm 球占 50% 预算）上对比两类时序机制：（1）<strong>未来夹爪锚点</strong> (<code>fut4/8/16</code>, 未来轨迹 <code>path16</code>) vs. <strong>静态目标锚点</strong> (<code>goal</code> / <code>now+goal</code>)；（2）在全遮挡窗口 <code>gap=2..16</code> 下，比较静止假设 (<code>mem_id</code>)、跟手刚体 (<code>mem_ee</code>) 与分部件真值运动 (<code>mem_gt</code>) 三种记忆缓存方法。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>采样锚点 (Threading r128, N=512)</th><th>reach 覆盖</th><th>transport 覆盖</th><th>align 覆盖</th><th>insert 覆盖</th><th>原因机制</th></tr></thead><tbody><tr><td>均匀 FPS (<code>fps</code>)</td><td>0.09</td><td>0.10</td><td>0.14</td><td>0.11</td><td>全局铺开，针尖 0.06 / 环 0.10</td></tr><tr><td>当前末端球 (<code>now_r08</code>)</td><td>0.13</td><td>0.13</td><td>0.22</td><td>0.18</td><td>末端离针尖 <code>13.6 cm</code>、离环 <code>14.5–16.8 cm</code></td></tr><tr><td>未来 16 步末端 / 轨迹 (<code>fut16</code> / <code>path16</code>)</td><td>0.14 / 0.17</td><td>0.21 / 0.25</td><td>0.30 / 0.32</td><td>0.22 / 0.23</td><td>即使未来 0.8s，手依然握着针柄 (<code>13.1 cm</code> 外)</td></tr><tr><td>当前手 + 目标锚点 (<code>now+goal_r08</code>)</td><td><strong>0.59</strong></td><td><strong>0.81</strong></td><td><strong>0.91</strong></td><td><strong>0.97</strong></td><td>目标球锁定圆环与即将进入的针尖 (<code>0.95–1.00</code>)</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e07_anchor_dist_and_cov.png" alt="图 E07-1：左：各类锚点到针尖/圆环的距离变化（8 cm 绿区内才能覆盖）；右：各阶段关键表面覆盖率（新生成汇总图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E07-1：左：各类锚点到针尖/圆环的距离变化（8 cm 绿区内才能覆盖）；右：各阶段关键表面覆盖率（新生成汇总图）</div><div class="fig-cap">左图一针见血解释了为什么未来末端 (<code>fut16</code>, 蓝虚线) 几乎没用：从 reach 到 insert 它全程都落在 8 cm 绿色球半径之外 (<code>10.6–14.0 cm</code>)；只有目标锚点在 align/insert 进入 3.5 / 1.1 cm 射程，右图覆盖率随之从 0.2 暴涨到 0.91–0.97。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e07_occlusion_memory.png" alt="图 E07-2：合成完全遮挡 (`gap=2..16`) 下三种点云记忆搬运方式的恢复效果（transport vs. insert，新生成汇总图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E07-2：合成完全遮挡 (`gap=2..16`) 下三种点云记忆搬运方式的恢复效果（transport vs. insert，新生成汇总图）</div><div class="fig-cap">当遮挡长达 16 帧（0.8 s）：在传输阶段若假设静止 (<code>mem_id</code>)，可保住不动的圆环 (<code>0.75</code>) 但跟不上移动中的针；在插入阶段 <code>mem_gt</code> 分部件刚体跟踪维持 <code>0.82–0.95</code>，而单靠静止或全场景跟夹爪走会掉回 <code>0.49–0.54</code>。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>1) 打破“多看未来几步机械爪位置就能加密交互区”的直觉误区——工具操作中抓握点与交互尖端往往相距十余厘米。<br>2) 必须把锚点建在<strong>交互端（工具尖端）</strong>和<strong>目标端（孔口/圆环）</strong>，并且遮挡记忆需要“拿着走 vs 桌面上不动”的部件区分。</p></div></div></section><section id="E08" class="exp-card" data-stage="stage3" data-search="e08 e08 · 抓取期一次估计、随手刚体携带的工具尖端锚点 (`tip+goal`) 无需每帧重新追踪物体！只要在刚抓起时刻 `t_g` 估计一次工具相对手爪的偏移，之后用机器人正运动学 `ee(t)` 刚体带着走 (`tip`) 再加上静态目标锚点 (`goal`)，n=512 无分割掩码覆盖率即达 0.92–0.98，还能扛住 20 mm / 10° 初始估计噪声与 14 mm 手内滑移；唯一边界是在 square 松爪后必须用夹爪开合阈值切换回目标球。 承接 e07 提出的关键改进方案：e07 里 `now`（抓手中心）离针尖 13.6 cm，那如果在物体刚被拿起来的 `t_g` 时刻做一次位姿估计，算出工具交互点 `p_tool`（针尖或螺母内孔中心），此后每帧直接随已知的夹爪位姿 `ee(t)` 刚体投影过去放置 `8 cm` 锚点球呢？我们在 *threading* 和 *square* 全阶段验证其覆盖率、注入 `[2..20 mm, 1..10°]` 噪声与真实手内滑移的鲁棒性，以及球半径 `8 / 4 / 2 cm` 和松爪 (`release`) 后的行为。 确立了整套**无特权掩码 (`mask-free`) 的空间锚点候选基准方法**：一次抓取估计 + 机器人运动学携带 + 目标锚点 + 夹爪张开释放门控。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#16a34a;background:#f0fdf4;border-color:#16a34a44">III · 锚点配额</span>    <span class="meta-chip">已完成 · CPU (<code>experiments/E08_tool_tip_anchor</code>, 569 frames)</span>    <span class="meta-chip"><code>experiments/E08_tool_tip_anchor/</code></span>  </div>  <h2>E08 · 抓取期一次估计、随手刚体携带的工具尖端锚点 (`tip+goal`)</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>无需每帧重新追踪物体！只要在刚抓起时刻 <code>t_g</code> 估计一次工具相对手爪的偏移，之后用机器人正运动学 <code>EE(t)</code> 刚体带着走 (<code>tip</code>) 再加上静态目标锚点 (<code>goal</code>)，N=512 无分割掩码覆盖率即达 0.92–0.98，还能扛住 20 mm / 10° 初始估计噪声与 14 mm 手内滑移；唯一边界是在 Square 松爪后必须用夹爪开合阈值切换回目标球。</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>承接 E07 提出的关键改进方案：E07 里 <code>now</code>（抓手中心）离针尖 13.6 cm，那如果在物体刚被拿起来的 <code>t_g</code> 时刻做一次位姿估计，算出工具交互点 <code>p_tool</code>（针尖或螺母内孔中心），此后每帧直接随已知的夹爪位姿 <code>EE(t)</code> 刚体投影过去放置 <code>8 cm</code> 锚点球呢？我们在 *Threading* 和 *Square* 全阶段验证其覆盖率、注入 <code>[2..20 mm, 1..10°]</code> 噪声与真实手内滑移的鲁棒性，以及球半径 <code>8 / 4 / 2 cm</code> 和松爪 (<code>release</code>) 后的行为。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>方法 (r128, N=512)</th><th>Threading (trans / align / insert)</th><th>Square (trans / align / insert / released)</th><th>释放后螺母边缘 (<code>nut_rim</code>)</th></tr></thead><tbody><tr><td>均匀 FPS / 当前手 <code>now_r08</code></td><td>0.10–0.14 / 0.13–0.22</td><td>0.08–0.11 / 0.27–0.39</td><td>0.09 / 0.25</td></tr><tr><td>单工具尖端锚点 (<code>tip_r08</code>)</td><td>0.34 / <strong>0.92</strong> / <strong>0.94</strong></td><td>0.72 / <strong>0.96</strong> / <strong>0.93</strong> / 0.68</td><td><strong>0.43</strong>（随空手上提偏移 8–10 cm）</td></tr><tr><td><strong><code>tip+goal_r08</code> (无掩码最优)</strong></td><td><strong>0.98</strong> / <strong>0.92</strong> / <strong>0.94</strong></td><td><strong>0.95</strong> / <strong>0.98</strong> / <strong>0.96</strong> / <strong>0.87</strong></td><td>0.69 (仅 goal 托底) vs <strong>0.84</strong> (<code>tip_true</code>)</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e08_tip_coverage_and_release.png" alt="图 E08-1：左：Threading 抓后全阶段覆盖率跃升；右：Square 全阶段及松手后锚点跟手漂移对比（新生成汇总图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E08-1：左：Threading 抓后全阶段覆盖率跃升；右：Square 全阶段及松手后锚点跟手漂移对比（新生成汇总图）</div><div class="fig-cap">左图展示 <code>tip+goal_r08</code>（绿柱）在搬运、对准、插入全阶段稳居 0.92–0.98；右图红色虚线右侧揭露了必须注意的边界条件：Square 释放螺母后如果还继续让锚点跟着抬起的空手走，螺母覆盖率从 0.84 暴跌到 0.43——必须检测夹爪张开并关闭携带锚点。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e08_noise_vs_ball_radius.png" alt="图 E08-2：抓取估计误差（0 mm 到 20 mm + 10°）与锚点球半径（8 / 4 / 2 cm）对针尖及关键部位覆盖率的影响（新生成汇总图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E08-2：抓取估计误差（0 mm 到 20 mm + 10°）与锚点球半径（8 / 4 / 2 cm）对针尖及关键部位覆盖率的影响（新生成汇总图）</div><div class="fig-cap">右图显示 <strong>8 cm 绿线几乎完全水平</strong>：即使初始估计偏了 20 mm/10° 且手中真针在抬起后又额外滑移了 14 mm，总覆盖率降幅也不超过 <code>0.01–0.06</code>；只有当球缩窄到 <code>≤2–4 cm</code>（红/黄线）时估计误差才会开始咬伤命中率。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>确立了整套<strong>无特权掩码 (<code>mask-free</code>) 的空间锚点候选基准方法</strong>：一次抓取估计 + 机器人运动学携带 + 目标锚点 + 夹爪张开释放门控。</p></div></div></section><section id="E09" class="exp-card" data-stage="stage4" data-search="e09 e09 · 1,000 条 mimicgen 人类/合成演示“接触前对准精度”审计 震撼性发现！mimicgen 的 1,000 条 threading d1 演示在接触圆环之前根本没有对准——在圆环外 1 mm 平面，针尖最坏单轴偏差中位数高达 12.2 mm（单侧物理间隙仅 3 mm），只有 3.6% 真正一次对齐！绝大多数演示都是直接撞到环面上再物理滑进孔里的。 在直接拿着 mimicgen 数据集训练视觉策略并比对高精度 lod 采样器之前，我们必须先确认一个最根本的前提：**这些“成功演示”本身，在视觉引导起作用的“接触前 (pre-contact)”阶段，到底有没有展现高精度对齐行为？**我们写了入孔平面测量模块 `lodsampling.entry_plane`，把 1,000 条 threading d1（圆环内孔半宽 `8 mm`、针宽 `5 mm`，单侧间隙 `3 mm`）和 square d1（单侧间隙 `6.75 mm`）轨迹全部重放并截面统计。 1) **解释了为什么不能靠普通 mimicgen 演示直接做毫米级对准消融**：演示教会策略的是‘大概凑近并撞击滑入’，而不是‘视觉精细纠偏’。
+2) 这直接催生了 **e13 特权精准专家** 来生成无碰撞直插的高精度示范。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#d97706;background:#fffbeb;border-color:#d9770644">IV · 数据与 BC</span>    <span class="meta-chip">已完成 · WSL + Python (<code>lodsampling.entry_plane</code>, 5 tests)</span>    <span class="meta-chip"><code>experiments/E09_demo_audit/</code></span>  </div>  <h2>E09 · 1,000 条 MimicGen 人类/合成演示“接触前对准精度”审计</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>震撼性发现！MimicGen 的 1,000 条 Threading D1 演示在接触圆环之前根本没有对准——在圆环外 1 mm 平面，针尖最坏单轴偏差中位数高达 12.2 mm（单侧物理间隙仅 3 mm），只有 3.6% 真正一次对齐！绝大多数演示都是直接撞到环面上再物理滑进孔里的。</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>在直接拿着 MimicGen 数据集训练视觉策略并比对高精度 LoD 采样器之前，我们必须先确认一个最根本的前提：<strong>这些“成功演示”本身，在视觉引导起作用的“接触前 (pre-contact)”阶段，到底有没有展现高精度对齐行为？</strong>我们写了入孔平面测量模块 <code>lodsampling.entry_plane</code>，把 1,000 条 Threading D1（圆环内孔半宽 <code>8 mm</code>、针宽 <code>5 mm</code>，单侧间隙 <code>3 mm</code>）和 Square D1（单侧间隙 <code>6.75 mm</code>）轨迹全部重放并截面统计。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>任务与测量截面</th><th>到达截面比例</th><th>最坏单轴偏差 p50 / p90</th><th>落在 ±3 mm 盒内比例</th><th>接触与滑入行为特征</th></tr></thead><tbody><tr><td>Threading (孔外 ε = +1 mm)</td><td>99.6%</td><td><strong>12.2 mm</strong> / 22.7 mm</td><td><strong>3.6%</strong> (±1 mm: 0.3%)</td><td>只有 <strong>0.4%</strong> 全程不碰环通过；p50 需 <strong>25 帧</strong> 撞环滑入</td></tr><tr><td>Threading (孔口表面 ε = 0 / 孔内 -2 mm)</td><td>—</td><td>下降中</td><td><strong>31%</strong> (ε=0) / <strong>73%</strong> (ε=-2 mm)</td><td>说明偏差在“撞环壁并滑动”后才被物理几何约束收敛</td></tr><tr><td>Threading 针在爪中滑移 (抬起后)</td><td>—</td><td><strong>p50 = 8.8 mm</strong>, p90 = 26 mm</td><td>42% 轨迹滑移 &gt; 10 mm</td><td>抓取刚完成前 ~1.75 s 针体在软爪中剧烈回正滑移</td></tr><tr><td>Square (单侧间隙 6.75 mm)</td><td>—</td><td>大容差任务</td><td>6.6% 在 3 mm 内</td><td><strong>58%</strong> 演示无需碰柱壁即可直接套到底</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e09_threading_entry_plane.png" alt="图 E09-1：Threading 1,000 条演示穿过圆环入口平面 (ε=+1 mm) 的横向偏移散点、姿态倾角与爪内滑移曲线" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E09-1：Threading 1,000 条演示穿过圆环入口平面 (ε=+1 mm) 的横向偏移散点、姿态倾角与爪内滑移曲线</div><div class="fig-cap">左图每个蓝点是一条演示穿过入口平面时的 <code>(du, dv)</code> 坐标——绝大多数点严重偏出绿色 <code>±3 mm</code> 直穿安全箱甚至超出虚线方孔外沿（因为针尖先撞外环再往里滑）；右图展示抬起后针体在爪中的快速滑移 settles 过程。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e09_threading_traces.png" alt="图 E09-2：随机抽样轨迹的近孔 3D 接近通道与首次碰撞前后的几何偏移演化" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E09-2：随机抽样轨迹的近孔 3D 接近通道与首次碰撞前后的几何偏移演化</div><div class="fig-cap">明显看到很多轨迹呈现‘折线形/梯形’——垂直撞上圆环外平面后再横向顺势蹭进孔洞。这说明直接照学这些演示的接触前片段，策略本身就看不到精准对准。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e09_square_entry_plane.png" alt="图 E09-3：Square 任务 1,000 条演示入口偏移分布（对比可见其单侧间隙 6.75 mm 宽松得多）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E09-3：Square 任务 1,000 条演示入口偏移分布（对比可见其单侧间隙 6.75 mm 宽松得多）</div><div class="fig-cap">对比之下 Square 的允许窗口比 Threading 宽松两倍以上，近六成演示零碰撞直接套入。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>1) <strong>解释了为什么不能靠普通 MimicGen 演示直接做毫米级对准消融</strong>：演示教会策略的是‘大概凑近并撞击滑入’，而不是‘视觉精细纠偏’。<br>2) 这直接催生了 <strong>E13 特权精准专家</strong> 来生成无碰撞直插的高精度示范。</p></div></div></section><section id="E10" class="exp-card" data-stage="stage3" data-search="e10 e10 · 基线默认预处理留存率与固定预算分配 + thin term 消融 即使修好 adapt3r 的点云裁剪问题，dp3 默认预处理在 n=1024 下依然通过均匀 fps 丢掉了 ~80% 的关键表面（针尖仅剩 0.3–0.4 个点）；idp3 用 4 倍点数 (n=4096) 也只留住不到一半 (0.41–0.53)；mask_fps 在 n=512 即达 1.00，而无掩码 tip+goal 达 0.92–0.98；且在配额充足时，proposal 的 knn 细线权重项几乎零收益甚至在 square 上倒退 (-0.043)。 在严格对齐源码的前提下，同时评测**官方基线输入（dp3 n=512/1024、idp3 5 mm voxel+uniform n=4096）**和**所有固定预算分配策略（ee 球、类 flowram 全局部球、tool-tip+goal、mask_fps、mask+thin）**，并在理想深度与 e04/e06 标定过的 d415 s-curve 退化深度（1280×720 / 848×480 / 640×360）下完整对照，另外单独配对检验 proposal 里的 knn 线性度 `thin` 项究竟有没有独立价值。 1) 正式拍板**放弃将 knn thin term 作为独立模块卖点**（已记入 decisions），把精力聚焦在‘如何无特权地定位关键区域/阶段与状态维护’。
+2) 说明 128 px 渲染本身对针尖也是瓶颈（每帧仅 2–5 个原始点），未来真实细物需要更高局部像素分辨率。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#16a34a;background:#f0fdf4;border-color:#16a34a44">III · 锚点配额</span>    <span class="meta-chip">已完成 · CPU (<code>envs/win-p1</code>, <code>57/57</code> tests pass)</span>    <span class="meta-chip"><code>experiments/E10_baseline_survival/</code></span>  </div>  <h2>E10 · 基线默认预处理留存率与固定预算分配 + Thin Term 消融</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>即使修好 Adapt3R 的点云裁剪问题，DP3 默认预处理在 N=1024 下依然通过均匀 FPS 丢掉了 ~80% 的关键表面（针尖仅剩 0.3–0.4 个点）；iDP3 用 4 倍点数 (N=4096) 也只留住不到一半 (0.41–0.53)；mask_fps 在 N=512 即达 1.00，而无掩码 tip+goal 达 0.92–0.98；且在配额充足时，proposal 的 kNN 细线权重项几乎零收益甚至在 Square 上倒退 (-0.043)。</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>在严格对齐源码的前提下，同时评测<strong>官方基线输入（DP3 N=512/1024、iDP3 5 mm voxel+uniform N=4096）</strong>和<strong>所有固定预算分配策略（EE 球、类 FlowRAM 全局部球、tool-tip+goal、mask_fps、mask+thin）</strong>，并在理想深度与 E04/E06 标定过的 D415 S-curve 退化深度（1280×720 / 848×480 / 640×360）下完整对照，另外单独配对检验 proposal 里的 kNN 线性度 <code>thin</code> 项究竟有没有独立价值。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>分配策略</th><th>预算 N</th><th>Threading (理想 align/insert)</th><th>Square (理想 align/insert)</th><th>Threading 退化上限 (sgm640)</th></tr></thead><tbody><tr><td>DP3 默认 (world box + xyz-FPS)</td><td>1024</td><td>0.21 / <strong>0.18</strong> (针尖 0.3 点!)</td><td>0.19 / 0.19</td><td>0.14–0.21</td></tr><tr><td>iDP3 默认 (5 mm voxel + uniform)</td><td>4096</td><td>0.44 / 0.42 (13% 在墙/地面)</td><td>0.53 / 0.49</td><td>0.34–0.38</td></tr><tr><td>EE 球 / 类 FlowRAM 局部球</td><td>512</td><td>0.18–0.22 / 0.06–0.17</td><td>0.33–0.36</td><td>0.10–0.20</td></tr><tr><td><strong><code>tool-tip+goal</code> (无掩码)</strong></td><td>512</td><td><strong>0.92 / 0.94</strong> (trans <strong>0.98</strong>)</td><td><strong>0.97 / 0.92</strong></td><td>0.76 (达上限 0.82 附近)</td></tr><tr><td><code>mask_fps</code> / Oracle (特权标签)</td><td>512</td><td><strong>1.00 / 1.00</strong></td><td><strong>1.00 / 1.00</strong></td><td><strong>0.75–0.84</strong> (1024 满格 0.82–0.92)</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e10_baseline_vs_allocations.png" alt="图 E10-1：DP3 / iDP3 基线 vs. 空间分配策略在理想与 D415 退化深度下的覆盖率总览（新生成汇总图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E10-1：DP3 / iDP3 基线 vs. 空间分配策略在理想与 D415 退化深度下的覆盖率总览（新生成汇总图）</div><div class="fig-cap">蓝色为理想 128 px 深度，橙色为 640×360 SGM 退化深度。在 Threading 与 Square 上，无掩码的 <code>tip+goal</code> 仅用 N=512 就全面吊打耗费 4096 点的 <code>iDP3</code>（达到两倍左右覆盖率），证明‘算力/点数盲堆’完全不如‘放对地方’。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e10_thin_term_paired.png" alt="图 E10-2：控制掩码与配额相同后，“加入 kNN 细线权重 (thin term)”的严格配对增量分布（新生成汇总图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E10-2：控制掩码与配额相同后，“加入 kNN 细线权重 (thin term)”的严格配对增量分布（新生成汇总图）</div><div class="fig-cap">配对差值图直接终结了一项早期假设：当配额充足 (<code>q90</code>) 时，加不加 thin 项差值几乎为 <code>0.000</code>（E01 里 mask_fps 更好其实是配额大小效应）；只有在配额饥饿 (<code>q40</code>) 时的杆状 Threading 才赢 <code>+0.149</code>，而在块状/板状的 Square 上它反而追逐方板棱边导致倒退 <code>-0.043</code>！</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>1) 正式拍板<strong>放弃将 kNN thin term 作为独立模块卖点</strong>（已记入 DECISIONS），把精力聚焦在‘如何无特权地定位关键区域/阶段与状态维护’。<br>2) 说明 128 px 渲染本身对针尖也是瓶颈（每帧仅 2–5 个原始点），未来真实细物需要更高局部像素分辨率。</p></div></div></section><section id="E11" class="exp-card" data-stage="stage4" data-search="e11 e11 · 真实策略训练基线验证（dp3+ln 与 adapt3r xyz-only） 在 100 条 threading d1 演示上按统一 diffusion policy 配置从头训练 101 epoch，两个点云基线全部处于 0% 地板：adapt3r xyz 0/100，dp3 原始 1/100（经 e12 严格复核实为 0/100 穿入）；且 87% 在抓起针之前就已经失败了！ 离线点云分析能证明‘基线在采样上丢了 80% 几何’，但是否在真实端到端策略训练里就卡在了插入那一步？我们在 threading d1（100 demos，n=1024，101 epochs）上训了 adapt3r（仅 xyz + `pos` 模式避开特征塌缩）和 dp3+layernorm，并用完整 `entry_plane` 指标诊断究竟错在哪一步。 1) 在源码审计上挖出了 adapt3r 代码库的两个致命隐性 bug：`do_image=false` 配默认 `downsample_mode=feat` 会让全部点云塌缩成一个重复单点；原版 `evaluate.py` 先调用 `eval()` 后载权重导致训练好的 ema 权重从未被用上。
+2) 87% 失败卡在抓取而非插入，迫使下一步用真值状态（e12）拆解‘看不见’vs‘数据太少/演示不准’。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#d97706;background:#fffbeb;border-color:#d9770644">IV · 数据与 BC</span>    <span class="meta-chip">已完成 · WSL RTX 4060 (<code>~9.9 GPU-h</code>, 100 eval rollouts)</span>    <span class="meta-chip"><code>experiments/E11_baseline_training/</code></span>  </div>  <h2>E11 · 真实策略训练基线验证（DP3+LN 与 Adapt3R xyz-only）</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>在 100 条 Threading D1 演示上按统一 Diffusion Policy 配置从头训练 101 epoch，两个点云基线全部处于 0% 地板：Adapt3R xyz 0/100，DP3 原始 1/100（经 E12 严格复核实为 0/100 穿入）；且 87% 在抓起针之前就已经失败了！</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>离线点云分析能证明‘基线在采样上丢了 80% 几何’，但是否在真实端到端策略训练里就卡在了插入那一步？我们在 Threading D1（100 demos，N=1024，101 epochs）上训了 Adapt3R（仅 xyz + <code>pos</code> 模式避开特征塌缩）和 DP3+LayerNorm，并用完整 <code>entry_plane</code> 指标诊断究竟错在哪一步。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>模型 (100 demos, N=1024)</th><th>原始成功 / 严格穿孔</th><th>抓起前失败 (<code>no_grasp</code>)</th><th>收盘距针中心距离</th><th>最终训练 Loss</th></tr></thead><tbody><tr><td>Adapt3R xyz-only</td><td>0/100 / <strong>0/100</strong></td><td><strong>87 / 100</strong></td><td>30–190 mm 乱抓 (演示 ~80 mm)</td><td>0.055</td></tr><tr><td>DP3 + LayerNorm</td><td>1/100 (疑点) / <strong>0/100</strong></td><td><strong>87 / 100</strong></td><td>30–190 mm 乱抓 (且第 72 帧早闭)</td><td>0.055</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e11_loss.png" alt="图 E11-1：DP3+LN 与 Adapt3R xyz-only 101 个 epoch 的训练扩散损失曲线" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E11-1：DP3+LN 与 Adapt3R xyz-only 101 个 epoch 的训练扩散损失曲线</div><div class="fig-cap">两条损失曲线从 <code>0.52</code> 几乎重合并稳步收敛到 <code>0.055</code>，然而成功率却都是 <code>0/100</code>——直接警示后续绝不能以训练 loss 下降作为点云质量正常的代理信号。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e11_entry_offsets.png" alt="图 E11-2：100 次评估 Rollout 的进孔偏移诊断与抓前失败占比" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E11-2：100 次评估 Rollout 的进孔偏移诊断与抓前失败占比</div><div class="fig-cap">因为 87% 的轨迹在伸手抓针阶段就失误（早抓/位置偏掉），真正带针接近圆环的事件过少，无法在 100 条演示下直接做采样器的插入精度对照——由此引出 E12 真值状态实验来拆解原因。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>1) 在源码审计上挖出了 Adapt3R 代码库的两个致命隐性 Bug：<code>do_image=false</code> 配默认 <code>downsample_mode=feat</code> 会让全部点云塌缩成一个重复单点；原版 <code>evaluate.py</code> 先调用 <code>eval()</code> 后载权重导致训练好的 EMA 权重从未被用上。<br>2) 87% 失败卡在抓取而非插入，迫使下一步用真值状态（E12）拆解‘看不见’vs‘数据太少/演示不准’。</p></div></div></section><section id="E12" class="exp-card" data-stage="stage4" data-search="e12 e12 · 真值低维状态（gt-state）对照组：拆解感知与数据双瓶颈 完全相同的 100 条数据、diffusion policy 头与训练计划，仅把输入从点云换成真实 28 维低维状态（本体+针+三脚架位姿）：抓前失败从 87% 骤降到 16%，证明感知确实挡住了抓取；但成功率只升到 18/100，高达 50% 卡在“拿稳了针、走到环前却在 p50=11.6 mm 处撞环失败”——与 e09 演示本身的偏差一模一样！ e11 的 `0/100` 地板到底是因为（a）点云感知太差，还是（b）100 条 mimicgen 演示本身量太少/不精准？e12 做了一个极其干净的控制实验：只替换编码器为 2 层 mlp 喂入模拟器真实低维位姿状态，其余一字不动。 确立了研究方法论上的核心防线：**不能在充满噪声演示的 100 条 mimicgen 数据上直接测“精细感知消融”**——如果演示自己都只有 18% 天花板，采样器再好也拉不开显著性差距。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#d97706;background:#fffbeb;border-color:#d9770644">IV · 数据与 BC</span>    <span class="meta-chip">已完成 · WSL RTX 4060 (<code>~3 GPU-h</code>, 100 eval rollouts)</span>    <span class="meta-chip"><code>experiments/E12_gt_state_policy/</code></span>  </div>  <h2>E12 · 真值低维状态（GT-State）对照组：拆解感知与数据双瓶颈</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>完全相同的 100 条数据、Diffusion Policy 头与训练计划，仅把输入从点云换成真实 28 维低维状态（本体+针+三脚架位姿）：抓前失败从 87% 骤降到 16%，证明感知确实挡住了抓取；但成功率只升到 18/100，高达 50% 卡在“拿稳了针、走到环前却在 p50=11.6 mm 处撞环失败”——与 E09 演示本身的偏差一模一样！</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>E11 的 <code>0/100</code> 地板到底是因为（A）点云感知太差，还是（B）100 条 MimicGen 演示本身量太少/不精准？E12 做了一个极其干净的控制实验：只替换编码器为 2 层 MLP 喂入模拟器真实低维位姿状态，其余一字不动。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>对比项</th><th>E11 DP3 / Adapt3R (点云)</th><th>E12 GT-State Policy (真值位姿)</th><th>说明</th></tr></thead><tbody><tr><td>严格穿孔成功率</td><td><strong>0 / 100</strong> (DP3 原表 1 实未穿透)</td><td><strong>18 / 100</strong> (lax 17/100)</td><td>脱出 0% 地板，但天花板仍受数据限制</td></tr><tr><td>抓前失败 (<code>no_grasp</code>)</td><td><strong>87%</strong></td><td><strong>16%</strong></td><td>换真值状态直接打通抓取 -&gt; <strong>验证点云感知卡死抓取</strong></td></tr><tr><td>到达圆环但插失败 (<code>ring fail</code>)</td><td>3–4%</td><td><strong>50%</strong> (首次碰环 p50 偏 <strong>11.6 mm</strong>)</td><td>精准复制了演示在环外 10.6 mm 撞环的毛病</td></tr><tr><td>成功组 vs 失败组过面误差</td><td>—</td><td>成功 <strong>p50 = 2.4 mm</strong> / 失败 17.5 mm</td><td>说明物理直穿上限就在 3 mm 左右</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e12_e11_vs_e12_shift.png" alt="图 E12-1：E11 点云基线 vs. E12 真值状态 100 次 Rollout 失败阶段大迁移（新生成汇总图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E12-1：E11 点云基线 vs. E12 真值状态 100 次 Rollout 失败阶段大迁移（新生成汇总图）</div><div class="fig-cap">红块 (<code>no_grasp</code>) 从 <code>87%</code> 缩水到 <code>16%</code>，取而代之的是橙块（到达圆环但撞歪失败，占 50%）和绿块 (<code>18%</code> 严格成功)。一张图把感知问题与数据/策略问题劈得一清二楚。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e12_entry_offsets.png" alt="图 E12-2：E12 成功轨迹 vs. 失败轨迹穿过圆环平面的横向偏移散点分布" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E12-2：E12 成功轨迹 vs. 失败轨迹穿过圆环平面的横向偏移散点分布</div><div class="fig-cap">绿色成功点的过面偏移全部紧紧落在 ±3 mm 直穿包络圈内（中位数 2.4 mm）；黄色/红色失败点在 11–18 mm 外撞偏，复现了 E09 的演示偏差。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>确立了研究方法论上的核心防线：<strong>不能在充满噪声演示的 100 条 MimicGen 数据上直接测“精细感知消融”</strong>——如果演示自己都只有 18% 天花板，采样器再好也拉不开显著性差距。</p></div></div></section><section id="E13" class="exp-card" data-stage="stage4" data-search="e13 e13 · 特权脚本专家构建（97%）与精确对准容差/缩孔悬崖扫描 构建了读真值状态、带接触前精确对准的脚本专家（291/300 = 97% 严格成功，过面偏移 p50 = 0.71 mm）；通过 5,600 次离线受控扫描精确标定出 threading d1 水平/向下刚性容差悬崖在 3–3.5 mm（恰好等于单侧间隙 3 mm），并测出将单侧间隙从 3 mm 缩小到 1 / 0.5 / 0.1 mm 时的专家物理上限。 为了给 e14 提供接触前对准精确的高质量演示数据，同时摸清 threading d1 在现有控制步长与柔顺爪物理下**到底算多少毫米精度的任务**，我们编写了带抓爪位姿回中与直线插孔的脚本专家，并分别对“主动注入横向偏移”和“真实缩窄圆环内径”做大样本系统扫描。 首次拿到 `97%` 精确无碰撞直插专家及其物理上限标尺，不仅解决了 e12 缺精确演示的问题，还量化揭示了“向上柔顺作弊”与“3 mm/1 mm/0.5 mm 难度阶梯”。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#d97706;background:#fffbeb;border-color:#d9770644">IV · 数据与 BC</span>    <span class="meta-chip">已完成 · WSL CPU 多进程 (<code>5,600</code> rollouts, <code>84 min</code>)</span>    <span class="meta-chip"><code>experiments/E13_scripted_expert/</code></span>  </div>  <h2>E13 · 特权脚本专家构建（97%）与精确对准容差/缩孔悬崖扫描</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>构建了读真值状态、带接触前精确对准的脚本专家（291/300 = 97% 严格成功，过面偏移 p50 = 0.71 mm）；通过 5,600 次离线受控扫描精确标定出 Threading D1 水平/向下刚性容差悬崖在 3–3.5 mm（恰好等于单侧间隙 3 mm），并测出将单侧间隙从 3 mm 缩小到 1 / 0.5 / 0.1 mm 时的专家物理上限。</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>为了给 E14 提供接触前对准精确的高质量演示数据，同时摸清 Threading D1 在现有控制步长与柔顺爪物理下<strong>到底算多少毫米精度的任务</strong>，我们编写了带抓爪位姿回中与直线插孔的脚本专家，并分别对“主动注入横向偏移”和“真实缩窄圆环内径”做大样本系统扫描。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>扫描维度</th><th>参数点</th><th>严格穿孔率</th><th>关键物理结论</th></tr></thead><tbody><tr><td>专家基线 (默认 3 mm 间隙)</td><td>300 seeds</td><td><strong>97.0%</strong> (291/300, lax=strict)</td><td>过面偏移 <code>p50=0.71 mm</code>，<code>99%</code> 落入 <code>3 mm</code>，爪内滑移 <code>1.9 mm</code></td></tr><tr><td>水平 / 向下横向偏移扫描</td><td>0–2.5 / 3 / 4 / ≥5 mm</td><td>≥0.97 / 0.87 / 0.03–0.21 / ≤0.06</td><td>悬崖精确卡在 <strong>3–3.5 mm</strong>（正好是单侧间隙）</td></tr><tr><td>向上横向偏移扫描</td><td>高达 <strong>12 mm</strong></td><td><strong>0.99 严格</strong> (仅 0.43 无接触)</td><td>夹持时机械爪提供向下俯仰柔顺，向上偏会自动往下溜进孔</td></tr><tr><td>真实缩孔扫描 (零偏置)</td><td>3 / 1 / 0.5 / 0.25 / 0.1 mm</td><td><strong>1.00 / 0.98 / 0.92 / 0.76 / 0.49</strong></td><td>碰环率随缩孔从 <code>1%</code> 飙升至 <code>98%</code>，证明是连续物理控制瓶颈</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e13_offset_sweep.png" alt="图 E13-1：四个方向（左/右/下/上）主动注入横向对准偏移时的严格成功与无接触成功悬崖曲线" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E13-1：四个方向（左/右/下/上）主动注入横向对准偏移时的严格成功与无接触成功悬崖曲线</div><div class="fig-cap">直观显示左右和向下方向在 <code>3.0–3.5 mm</code> 出现几乎垂直的成功率断崖（97% 暴跌到 &lt;6%）；而上方（绿线）因抓爪物理俯仰柔顺直到 12 mm 都能蹭着进去——这对实验设计非常重要：向上偏不能测出纯视觉对准需求！</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e13_clearance_sweep.png" alt="图 E13-2：真实把圆环内孔间隙从 3 mm 一路缩到 0.1 mm 时的专家严格成功率与碰环率曲线" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E13-2：真实把圆环内孔间隙从 3 mm 一路缩到 0.1 mm 时的专家严格成功率与碰环率曲线</div><div class="fig-cap">表明单侧 1 mm（98%）和 0.5 mm（92%）是物理控制上完全可行、又极具挑战性的精细操作难度档位，可用作后续 Benchmark 难度旋钮。</div></figcaption></figure></div>    <div class="takeaway-box"><h4>对研究主线的启示</h4><p>首次拿到 <code>97%</code> 精确无碰撞直插专家及其物理上限标尺，不仅解决了 E12 缺精确演示的问题，还量化揭示了“向上柔顺作弊”与“3 mm/1 mm/0.5 mm 难度阶梯”。</p></div></div></section><section id="E14" class="exp-card" data-stage="stage4" data-search="e14 e14 · 抓后精确对齐阶段评估：step 0 gate 失败与 bc 泛化/不纠偏诊断 即使完全跳过抓取困难、直接从“拿好针”的状态出发，在 100 条 e13 精确专家演示上训练同一个 gt-state diffusion policy，其在训练集初态上跑出 43/48 (90%)，在未见测试初态却骤降到 22/100（同期专家 96/100）！诊断显示模型在最后 25 mm 几乎不做横向反馈纠偏，单纯在做小样本 bc 初态记忆。 原本 e14 设计意图是：既然抓前很难学，我们直接从 `post-grasp` 拿好针的状态开始，用 e13 的 100 条精确直插专家演示训练一个 gt-state 策略做‘上界探针’，若达到 `≥70%` 严格成功，就可以在其上继续加点云特征/相对位姿噪声测试不同 lod 点集的支持精度。我们在 `3 mm` 间隙上设了一个 **step 0 准入门槛 (`≥70%`)**。 1) **研究主线的重大收敛**：只要下游策略是靠 100 条演示纯记忆的 diffusion policy，它连真值坐标状态下都不做闭环纠偏，那么拿它当试验台就无法分离感知表征效果。
+2) 团队因此叫停继续在 100 demo bc 上刷训，转而在 **e15** 直接测试强泛化、多视角预训练 3d 策略（`sam2act`）对局部几何细节的真实因果依赖。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#d97706;background:#fffbeb;border-color:#d9770644">IV · 数据与 BC</span>    <span class="meta-chip">已按研究决定在 Step 0 后中止 · 含 12 集多视角连拍 &amp; 视频画廊</span>    <span class="meta-chip"><code>experiments/E14_relpose_sensitivity/</code></span>  </div>  <h2>E14 · 抓后精确对齐阶段评估：Step 0 Gate 失败与 BC 泛化/不纠偏诊断</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>即使完全跳过抓取困难、直接从“拿好针”的状态出发，在 100 条 E13 精确专家演示上训练同一个 GT-State Diffusion Policy，其在训练集初态上跑出 43/48 (90%)，在未见测试初态却骤降到 22/100（同期专家 96/100）！诊断显示模型在最后 25 mm 几乎不做横向反馈纠偏，单纯在做小样本 BC 初态记忆。</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>原本 E14 设计意图是：既然抓前很难学，我们直接从 <code>post-grasp</code> 拿好针的状态开始，用 E13 的 100 条精确直插专家演示训练一个 GT-state 策略做‘上界探针’，若达到 <code>≥70%</code> 严格成功，就可以在其上继续加点云特征/相对位姿噪声测试不同 LoD 点集的支持精度。我们在 <code>3 mm</code> 间隙上设了一个 <strong>Step 0 准入门槛 (<code>≥70%</code>)</strong>。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>评估切面 (Threading D1, post-grasp, 3 mm)</th><th>严格穿孔率</th><th>孔口截面 p50 偏移</th><th>最后 25 mm 横向误差收敛趋势</th></tr></thead><tbody><tr><td>脚本专家 (同批 100 测试初态)</td><td><strong>96 / 100</strong> (96%)</td><td><strong>0.75 mm</strong></td><td>从 ~3.6 mm 持续闭环收拢到 <strong>0.75 mm</strong></td></tr><tr><td>GT-State DP @ <strong>训练初态</strong> (48 eps)</td><td><strong>43 / 48 (90%)</strong></td><td>—</td><td>记忆了训练轨迹走廊</td></tr><tr><td>GT-State DP @ <strong>留出测试初态</strong> (100 eps)</td><td><strong>22 / 100</strong> [0.15, 0.31]</td><td><strong>12.4 mm</strong> (成功 3.6)</td><td>全程死死僵在 <strong>~15 mm</strong> 横向误差，<strong>不往中心纠偏</strong> (<code>61%</code> 撞环歪掉)</td></tr><tr><td>按距最近训练初态三分位统计成功率</td><td>第 1 / 2 / 3 分位</td><td>11/33 → 9/33 → <strong>2/34</strong></td><td>离最近训练初态稍微一远几乎必败；关闭动作平滑 (<code>11/34</code> vs <code>8/34</code>) 也没救</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e14_rollout_strip_200014.png" alt="图 E14-1：典型失败种子 `200014` 三视角（侧视/俯视/孔口正视）6 帧连拍对比（上：学习策略撞环拖走三脚架 vs. 下：专家精准直穿）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E14-1：典型失败种子 `200014` 三视角（侧视/俯视/孔口正视）6 帧连拍对比（上：学习策略撞环拖走三脚架 vs. 下：专家精准直穿）</div><div class="fig-cap">上方三行可见策略针尖稳稳指向圆环左下缘硬撞过去，直接把整个三脚架拖移位（83/100 次测试环被撞移动 &gt;10 mm）；下方专家精准穿过黑孔中心零碰撞。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e14_funnel_and_nn.png" alt="图 E14-2：左：接近最后 25 mm 的横向误差漏斗图；右：测试成功率随“距最近训练初态距离”的三分位塌陷" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E14-2：左：接近最后 25 mm 的横向误差漏斗图；右：测试成功率随“距最近训练初态距离”的三分位塌陷</div><div class="fig-cap">左图是 E14 最核心机制证据：绿色专家曲线在最后 25 mm 持续纠偏收敛到 <code>0.75 mm</code>，而橙色失败策略曲线保持了一条 ~15 mm 的水平僵直带（毫无闭环纠偏行为）；右图直观展现 BC 纯记忆效应。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e14_ex_200000.png" alt="图 E14-3：种子 `200000` 的 15 宫格全维度诊断面板（距离、u/v 进孔通道、动作分量与碰撞时序）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E14-3：种子 `200000` 的 15 宫格全维度诊断面板（距离、u/v 进孔通道、动作分量与碰撞时序）</div><div class="fig-cap">清晰对比同一初态下策略（红/橙线）与专家（绿线）在 <code>u / v</code> 两个正交平面误差上的轨迹分叉，策略进入不了浅绿色 <code>±3 mm</code> 通道。</div></figcaption></figure></div>  <h4>4. 配套本地对比视频（离线直接播放）</h4><div class="vid-grid"><div class="vid-card"><video src="assets/videos/e14_200014.mp4" controls muted loop playsinline preload="metadata"></video><div class="vid-label">E14 Seed 200014 策略 vs. 专家同步对比视频（上排：策略撞环；下排：专家直穿）</div></div></div>  <div class="takeaway-box"><h4>对研究主线的启示</h4><p>1) <strong>研究主线的重大收敛</strong>：只要下游策略是靠 100 条演示纯记忆的 Diffusion Policy，它连真值坐标状态下都不做闭环纠偏，那么拿它当试验台就无法分离感知表征效果。<br>2) 团队因此叫停继续在 100 demo BC 上刷训，转而在 <strong>E15</strong> 直接测试强泛化、多视角预训练 3D 策略（<code>SAM2Act</code>）对局部几何细节的真实因果依赖。</p></div></div></section><section id="E15" class="exp-card" data-stage="stage5" data-search="e15 e15 · 强预训练 3d 策略（sam2act）局部体素粗化因果介入实验 终于拿到直接闭环因果证据！冻结官方发布的 rlbench 强策略 sam2act，仅在重投影渲染前对关键部位（圆环+目标柱顶）局部体素粗化 10 mm，insert peg 成功率从 92% (69/75) 显著跌至 68% (51/75)，而对等体积非关键区做完全相同的 10 mm 粗化仍为 93% (70/75, p=0.0001)！更深层的机制分析发现：失效并非末段对准微调不够，而是粗化在抓起瞬间把关键“圆环偏航角 (&gt;5° 占 64%)”读歪了，且后续放置关键帧不会重新校准！ 面对审稿意见最核心的质疑（“策略到底真的用到了局部细几何吗，还是靠全局轮廓就能蒙对？”），最干净的方法不是从零训弱小模型，而是拿别人已经训好的强 3d 操作策略 `sam2act`（rlbench-18 全能权重，四路 128×128 rgb-d），只做**推理期局部点云体素平均粗化介入（2 / 5 / 10 / 20 mm）**，并设一个**完全同体积的非关键区域对照组 (`ctrl10` / `ctrl5`)**，看成功率如何反应、错在哪一帧。 为整个 midterm report 提供了最强有力的因果定位与下一步理论根基：
+1) 强策略**确实因果利用了局部细几何**（驳斥“全局粗看/隐式学好就行”），非关键区域同样粗化毫无影响。
+2) 关键缺口在于**单步/开环几何读取 + 缺少任务过程中持续更新、按阶段读取的多尺度几何状态维护**——这正是我们下半年（nov 13 – dec 11）的核心主线。"><div class="exp-head">  <div class="exp-head-top">    <span class="badge" style="color:#9333ea;background:#faf5ff;border-color:#9333ea44">V · 强策略介入</span>    <span class="meta-chip">已完成 · WSL CoppeliaSim (<code>~10 h</code>, 推理介入, <strong>p = 0.0001</strong>)</span>    <span class="meta-chip"><code>experiments/E15_sam2act_local_coarsening/</code></span>  </div>  <h2>E15 · 强预训练 3D 策略（SAM2Act）局部体素粗化因果介入实验</h2>  <div class="tldr-box"><strong>一句话核心结论：</strong>终于拿到直接闭环因果证据！冻结官方发布的 RLBench 强策略 SAM2Act，仅在重投影渲染前对关键部位（圆环+目标柱顶）局部体素粗化 10 mm，Insert Peg 成功率从 92% (69/75) 显著跌至 68% (51/75)，而对等体积非关键区做完全相同的 10 mm 粗化仍为 93% (70/75, p=0.0001)！更深层的机制分析发现：失效并非末段对准微调不够，而是粗化在抓起瞬间把关键“圆环偏航角 (&gt;5° 占 64%)”读歪了，且后续放置关键帧不会重新校准！</div></div><div class="exp-body">  <h4>1. 为什么要做 &amp; 实验设计</h4>  <p>面对审稿意见最核心的质疑（“策略到底真的用到了局部细几何吗，还是靠全局轮廓就能蒙对？”），最干净的方法不是从零训弱小模型，而是拿别人已经训好的强 3D 操作策略 <code>SAM2Act</code>（RLBench-18 全能权重，四路 128×128 RGB-D），只做<strong>推理期局部点云体素平均粗化介入（2 / 5 / 10 / 20 mm）</strong>，并设一个<strong>完全同体积的非关键区域对照组 (<code>ctrl10</code> / <code>ctrl5</code>)</strong>，看成功率如何反应、错在哪一帧。</p>  <h4>2. 关键定量结果</h4>  <div class="table-wrap"><table><thead><tr><th>任务与介入条件 (SAM2Act 冻结权重)</th><th>成功率 (次数/总局)</th><th>统计显著性与关键消融</th><th>Teacher-Forced 机制诊断</th></tr></thead><tbody><tr><td><strong>Insert Peg</strong> (无介入 <code>none</code>)</td><td><strong>92.0%</strong> (69 / 75)</td><td>单侧间隙 <code>2.5 mm</code>, 偏航容差 <code>±13°</code></td><td>释放时 0% 偏航角误差 <code>&gt;13°</code></td></tr><tr><td>Insert Peg · 局部 <code>2 mm</code> / <code>5 mm</code> 粗化</td><td>92.0% (46/50) / 86.0% (43/50)</td><td>小体素近似于远视角原始点间距</td><td>位置偏移全程 <code>≤2–4 mm</code></td></tr><tr><td>Insert Peg · <strong>局部 <code>10 mm</code> 粗化</strong></td><td><strong>68.0%</strong> (51 / 75)</td><td>vs 非关键对照 <code>ctrl10</code>: <strong>p = 0.0001</strong></td><td><strong>64% 抓取关键帧 0 偏航角偏移 &gt;5°</strong>！</td></tr><tr><td>Insert Peg · <strong>非关键等体积对照 <code>ctrl10</code></strong></td><td><strong>93.3%</strong> (70 / 75)</td><td>与无介入无异 (<code>ctrl5</code>: 25/25)</td><td>抓偏航角 <code>&gt;5°</code> 仅 0–4%</td></tr><tr><td>Insert Peg · 局部 <code>20 mm</code> / 分部件消融</td><td>39% (29/75) / 仅环 <strong>11/25</strong> vs 仅柱 <strong>21/25</strong></td><td>删区域直降至 1/25；<strong>效应几乎全由圆环贡献</strong></td><td>释环时 <code>28–33%</code> 偏航角 <code>&gt;13°</code>；&gt;25° 偏角 0 成功</td></tr><tr><td>Sort Shape / Stack Cups</td><td>Sort 16→12/25 (仅紧孔受 20 mm 伤); Cups 无影响 (20/25)</td><td>松容差任务不依赖细局部几何</td><td>证明策略依赖<strong>物体部件形状尺度 (5–10 mm 朝向)</strong>而非亚毫米连续微调</td></tr></tbody></table></div>  <h4>3. 实验配图与读图指南（点击任意图片可放大查看细节）</h4>  <div class="fig-grid"><figure class="fig-card"><img src="assets/figs/e15_cloud_coarsening_3d.png" alt="图 E15-1：SAM2Act Step 0 真实输入局部 3D 点云对比（none / coarse10 / coarse20 / ctrl10，新生成定性图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E15-1：SAM2Act Step 0 真实输入局部 3D 点云对比（none / coarse10 / coarse20 / ctrl10，新生成定性图）</div><div class="fig-cap">清晰呈现蓝色方环和目标黄柱在体素粗化前后的形态退化：<code>none</code> 与非关键对照 <code>ctrl10</code> 的方环四条边锐利方形清楚；<code>10 mm</code> 与 <code>20 mm</code> 粗化后圆环边缘散碎/糊成圆团，让策略读错抓取时的方环偏航朝向。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e15_rollout_filmstrip.png" alt="图 E15-2：Episode 1 关键帧连拍对比（none 成功 vs. coarse20 歪抓卡柱失败 vs. ctrl10 成功，新生成定性图）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E15-2：Episode 1 关键帧连拍对比（none 成功 vs. coarse20 歪抓卡柱失败 vs. ctrl10 成功，新生成定性图）</div><div class="fig-cap">第 1 行 (<code>none</code>) 与第 3 行 (<code>ctrl10</code>) 在最后两帧顺畅套入黄柱到底；第 2 行 (<code>coarse20</code>) 在第 2–3 帧抓圆环时偏航角读歪了几度，到第 4–5 帧下降套柱时方环角卡死在柱顶（释放后偏角 <code>&gt;7–13°</code>）！</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e15_peg_summary.png" alt="图 E15-3：Insert Peg 三合一汇总图（各干预成功率 / 关键帧位置偏移分布 / 抓取偏航角漂移率）" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E15-3：Insert Peg 三合一汇总图（各干预成功率 / 关键帧位置偏移分布 / 抓取偏航角漂移率）</div><div class="fig-cap">左栏柱状图展示精确的梯度下降 (<code>none/ctrl</code> 92–93% → <code>coarse10</code> 68% → <code>coarse20</code> 39%，且仅粗化圆环 <code>ring only</code> 就贡献了全部退化)；中/右栏用同一个初始状态对比证明位置只动了 2–4 mm，真正坏掉的是 <strong>64% 的抓取偏航角读偏 (&gt;5°)</strong>。</div></figcaption></figure><figure class="fig-card"><img src="assets/figs/e15_other_tasks.png" alt="图 E15-4：任务对照：Sort Shape 仅紧公差形状受 20 mm 影响、Stack Cups 完全不受影响与形状分拣孔板图" loading="lazy" onclick="openLightbox(this.src, this.alt)"><figcaption><div class="fig-title">图 E15-4：任务对照：Sort Shape 仅紧公差形状受 20 mm 影响、Stack Cups 完全不受影响与形状分拣孔板图</div><div class="fig-cap">精准界定了科学结论的边界：在松间隙任务上强策略不需要细几何；即使在精准套环上，依赖的也是 <strong>部件形状尺度（5–10 mm 特征决定朝向）</strong>，且当前关键帧架构在后续放置步<strong>不会再复查调整该几何偏航角</strong>——完美衔接 Midterm Report 的后续研究方向！</div></figcaption></figure></div>  <h4>4. 配套本地对比视频（离线直接播放）</h4><div class="vid-grid"><div class="vid-card"><video src="assets/videos/e15_peg_ep1_none.mp4" controls muted loop playsinline preload="metadata"></video><div class="vid-label">Episode 1 无干预 (none · 成功套柱)</div></div><div class="vid-card"><video src="assets/videos/e15_peg_ep1_coarse20.mp4" controls muted loop playsinline preload="metadata"></video><div class="vid-label">Episode 1 关键区 20 mm 粗化 (coarse20 · 抓歪卡柱失败)</div></div><div class="vid-card"><video src="assets/videos/e15_peg_ep1_ctrl10.mp4" controls muted loop playsinline preload="metadata"></video><div class="vid-label">Episode 1 非关键等体积对照 (ctrl10 · 不受影响仍成功)</div></div></div>  <div class="takeaway-box"><h4>对研究主线的启示</h4><p>为整个 Midterm Report 提供了最强有力的因果定位与下一步理论根基：<br>1) 强策略<strong>确实因果利用了局部细几何</strong>（驳斥“全局粗看/隐式学好就行”），非关键区域同样粗化毫无影响。<br>2) 关键缺口在于<strong>单步/开环几何读取 + 缺少任务过程中持续更新、按阶段读取的多尺度几何状态维护</strong>——这正是我们下半年（Nov 13 – Dec 11）的核心主线。</p></div></div></section>
+
+    <section class="appendix-card" id="sharing">
+      <h2 style="margin-top:0">四、为什么不需要把 75 GB 文件夹全传给队友？仓库地图与共享建议</h2>
+      <p>本地文件夹之所以达到 ~75 GB，是因为里面放着多套虚拟环境（<code>envs/</code>, <code>third_party/</code>, <code>.wslhome/</code>）和临时仿真缓存（<code>data/</code>, <code>runs/</code>）。实际上仓库 <code>.gitignore</code> 已把这些重型目录全部排除在外，<strong>Git 真正追踪的全部 417 个核心源码、实验脚本、REPORT 与图表文件合计只有 49.2 MB</strong>。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>目录</th><th>是否在 Git 中</th><th>本机大小</th><th>协同共享建议</th></tr></thead>
+          <tbody>
+            <tr><td><code>src/lodsampling/</code> &amp; <code>tests/</code></td><td>✅ 已追踪</td><td>&lt; 1 MB</td><td>核心采样器、入口平面度量与 57 个单测；通过 Git 同步</td></tr>
+            <tr><td><code>experiments/E01–E15/</code></td><td>✅ 已追踪</td><td>~45 MB</td><td>所有实验脚本、frozen <code>REPORT.md</code> 与原图 CSV；通过 Git 同步</td></tr>
+            <tr><td><code>docs/</code></td><td>✅ 已追踪</td><td>~15 MB</td><td>想法演进、<code>DECISIONS.md</code>、<code>RESULTS.md</code> 与 Midterm 源码</td></tr>
+            <tr><td><code>envs/</code>, <code>third_party/</code>, <code>.wslhome/</code></td><td>❌ 忽略</td><td>~25+ GB</td><td>硬编码本机路径的虚拟环境与第三方克隆；<strong>绝不要上传</strong>，按 <code>scripts/setup/</code> 重装</td></tr>
+            <tr><td><code>data/</code>, <code>runs/</code></td><td>❌ 忽略</td><td>~40+ GB</td><td>大数据 HDF5 / ckpt / 视频产物；先发本图鉴包看结果，谁跑训练再网盘单传对应文件</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="tldr-box" style="margin-top:10px">
+        <strong>推荐三层协作方法：</strong><br>
+        1. <strong>先发这个 ~11 MB 的可视化图鉴压缩包（<code>CS771_experiment_atlas.zip</code>）</strong>：队友无需装任何环境即可完整看懂 E01–E15；<br>
+        2. <strong>代码与文档用 GitHub 私有仓库同步（仅 49.2 MB，几秒 clone 完）</strong>：用 <code>git push</code> 推上去，或者本地一条命令 <code>git archive --format=zip --output=CS771_code.zip HEAD</code> 导出纯代码包；<br>
+        3. <strong>超大数据集/权重按需走 Google Drive / UW Box</strong>：谁负责后续训练（如 E13 专家生成的精确 HDF5 示范集），再单独分享那一个文件。
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="lightbox" onclick="closeLightbox(event)">
+  <img id="lightbox-img" src="" alt="">
+  <div id="lightbox-cap"></div>
+</div>
+
+<script>
+  let activeStage = 'all';
+  function filterStage(st) {
+    activeStage = st;
+    document.querySelectorAll('.fpill').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.stage === st);
+    });
+    applyFilters();
+  }
+  function applyFilters() {
+    const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+    document.querySelectorAll('.exp-card').forEach(card => {
+      const matchStage = (activeStage === 'all') || (card.dataset.stage === activeStage);
+      const matchSearch = !q || card.dataset.search.includes(q);
+      card.style.display = (matchStage && matchSearch) ? '' : 'none';
+    });
+    document.querySelectorAll('tbody tr[data-stage]').forEach(row => {
+      const matchStage = (activeStage === 'all') || (row.dataset.stage === activeStage);
+      row.style.display = matchStage ? '' : 'none';
+    });
+    document.querySelectorAll('.toc-link[data-stage]').forEach(link => {
+      const matchStage = (activeStage === 'all') || (link.dataset.stage === activeStage);
+      link.style.opacity = matchStage ? '1' : '0.35';
+    });
+  }
+  function openLightbox(src, alt) {
+    document.getElementById('lightbox-img').src = src;
+    document.getElementById('lightbox-cap').textContent = alt + ' （按 Esc 或点击空白处关闭）';
+    document.getElementById('lightbox').classList.add('open');
+  }
+  function closeLightbox(e) {
+    if (e.target.id === 'lightbox' || e.target.id === 'lightbox-cap') {
+      document.getElementById('lightbox').classList.remove('open');
+    }
+  }
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') document.getElementById('lightbox').classList.remove('open');
+  });
+</script>
+</body>
+</html>

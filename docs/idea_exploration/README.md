@@ -25,5 +25,6 @@
 | [history/ANALYSIS.md](history/ANALYSIS.md) | 冻结 | 2026-10-15 的最终分析报告（课程定位、路线 A/B、E0–E5 计划） |
 | [history/LITERATURE.md](history/LITERATURE.md) | 冻结 | 2026-10-15 的文献检索与核实表 |
 | [history/LIT_REVIEW.md](history/LIT_REVIEW.md) | 冻结 | 2026-10-15 的第二轮综述（五个分支的结论、建议复现的结果） |
+| [2026-11-09_2d3d_research_idea_evolution.md](2026-11-09_2d3d_research_idea_evolution.md) | 冻结 | 写给没参与讨论的读者：idea 从"局部几何信息损失"到"维护并按需使用几何状态"的演变（11-09 初稿，11-11 更新） |
 
 history/ 里的文件保留原文，其中仍有效的结论已并入上面的现状文档；带"没人做过"之类的判断以现状文档为准。
