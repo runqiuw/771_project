@@ -460,8 +460,37 @@ def main():
 
     out_dir = os.path.join(ROOT, "runs", "E16_3dda_token_budget", args.tag)
     os.makedirs(out_dir, exist_ok=True)
+    ckpt_name = os.path.basename(args.checkpoint)
+    default_ckpt_name = os.path.basename(DEFAULT_CKPT)
+
+    # P1-5: Refuse to mix records from different checkpoints in the same --tag dir
+    jsonl_path = os.path.join(out_dir, "episodes.jsonl")
+    done = set()
+    if args.mode == "closed" and os.path.exists(jsonl_path):
+        with open(jsonl_path) as f:
+            for line in f:
+                if not line.strip():
+                    continue
+                r = json.loads(line)
+                existing_ckpt = r.get("checkpoint")
+                if existing_ckpt is not None:
+                    if existing_ckpt != ckpt_name:
+                        raise ValueError(
+                            f"Checkpoint mismatch in {jsonl_path}: existing records belong to "
+                            f"{existing_ckpt!r}, but CLI passed {ckpt_name!r}. "
+                            f"Use a separate --tag per checkpoint (e.g., ft_n1024_step10k_<cond>)!"
+                        )
+                elif ckpt_name != default_ckpt_name:
+                    raise ValueError(
+                        f"Legacy {jsonl_path} lacks 'checkpoint' metadata (assumed {default_ckpt_name!r}); "
+                        f"refusing to mix with {ckpt_name!r}. Use a separate --tag per checkpoint!"
+                    )
+                done.add((r["cond"], bool(r.get("bypass_fps", False)), int(r["rep"]), int(r["ep"])))
+
     with open(os.path.join(out_dir, "args.json"), "w") as f:
         json.dump(vars(args), f, indent=2)
+    with open(os.path.join(out_dir, "args_history.jsonl"), "a") as f:
+        f.write(json.dumps({"ts": time.strftime("%Y-%m-%d %H:%M:%S"), "checkpoint_name": ckpt_name, **vars(args)}) + "\n")
 
     if args.mode == "smoke":
         verify_fps_against_dgl(args.device)
@@ -541,16 +570,6 @@ def main():
             )
 
         elif args.mode == "closed":
-            jsonl_path = os.path.join(out_dir, "episodes.jsonl")
-            done = set()
-            if os.path.exists(jsonl_path):
-                with open(jsonl_path) as f:
-                    for line in f:
-                        if not line.strip():
-                            continue
-                        r = json.loads(line)
-                        done.add((r["cond"], bool(r.get("bypass_fps", False)), int(r["rep"]), int(r["ep"])))
-
             fout = open(jsonl_path, "a")
             for cond in conds:
                 for rep in reps:
@@ -567,6 +586,7 @@ def main():
                             num_history=3, crit_cap=args.crit_cap,
                             bypass_fps=args.bypass_fps, device=args.device,
                         )
+                        rec["checkpoint"] = ckpt_name
                         fout.write(json.dumps(rec) + "\n")
                         fout.flush()
                         succ_cnt += int(rec["success"])

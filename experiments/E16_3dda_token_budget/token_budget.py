@@ -119,11 +119,13 @@ def select_token_indices(
     ctrlbig_boxes=(),
     crit_cap: float = 0.5,
     seed: int = 0,
+    return_fg_mask0: bool = False,
 ):
     """Select token indices (B, N) from context_world (B, M, 3).
 
-    Returns (idx_or_None, info_dict) where idx is sorted ascending along dim=1
-    so second-stage FPS start_idx=0 has no region ordering bias.
+    Returns (idx_or_None, info_dict) by default, or (idx_or_None, info_dict, fg_kept_mask0)
+    when ``return_fg_mask0=True``. ``idx`` is sorted ascending along dim=1 so second-stage
+    FPS ``start_idx=0`` has no region ordering bias.
     """
     kind, budget = parse_cond(cond)
     B, M, _ = context_world.shape
@@ -150,6 +152,9 @@ def select_token_indices(
         info["n_crit_kept"] = info["n_crit_raw"]
         info["n_ctrl_kept"] = info["n_ctrl_raw"]
         info["n_ctrlbig_kept"] = info["n_ctrlbig_raw"]
+        info["n_fg_kept"] = 0
+        if return_fg_mask0:
+            return None, info, torch.zeros(M, dtype=torch.bool, device=device)
         return None, info
 
     N = int(budget)
@@ -157,6 +162,7 @@ def select_token_indices(
     gen.manual_seed(int(seed) & 0xFFFFFFFF)
 
     idx_list = []
+    fg_mask0 = torch.zeros(M, dtype=torch.bool, device=device)
     for b in range(B):
         pts = context_world[b]
         if kind == "uniform":
@@ -172,15 +178,31 @@ def select_token_indices(
                 fg_mask = cm
                 k_fg = k_crit
             elif kind == "lodctrl":
+                # P0-1: Equal-quota non-critical control — select strictly k_crit
+                # nearest non-critical (~cm) tokens to ctrl_boxes centers in world XYZ.
                 kb = _boxes_for_batch(ctrl_boxes, b, B)
-                km = in_boxes(pts, kb) if kb else torch.zeros(M, dtype=torch.bool, device=device)
-                fg_mask = km
-                k_fg = min(int(km.sum().item()), k_crit)
+                if kb and k_crit > 0:
+                    ctr = torch.stack(
+                        [torch.as_tensor(t, dtype=torch.float32, device=device) for _, t, _ in kb],
+                        dim=0,
+                    )
+                    d = torch.cdist(pts.float(), ctr).min(dim=1).values
+                    d[cm] = float("inf")  # never consume critical-region tokens
+                    n_avail = int((~cm).sum().item())
+                    k_fg = min(k_crit, n_avail)
+                    sel = torch.topk(d, k_fg, largest=False).indices
+                    fg_mask = torch.zeros(M, dtype=torch.bool, device=device)
+                    fg_mask[sel] = True
+                else:
+                    fg_mask = torch.zeros(M, dtype=torch.bool, device=device)
+                    k_fg = 0
             else:
                 bb = _boxes_for_batch(ctrlbig_boxes, b, B)
                 bm = in_boxes(pts, bb) if bb else torch.zeros(M, dtype=torch.bool, device=device)
                 fg_mask = bm
                 k_fg = min(int(bm.sum().item()), k_crit)
+            if b == 0:
+                fg_mask0 = fg_mask
             fg_pool = torch.nonzero(fg_mask, as_tuple=False).squeeze(-1)
             bg_pool = torch.nonzero(~fg_mask, as_tuple=False).squeeze(-1)
             fg_sel = _rand_choice(fg_pool, k_fg, gen)
@@ -199,10 +221,14 @@ def select_token_indices(
         idx_list.append(idx)
 
     idx_batch = torch.stack(idx_list, dim=0)  # (B, N)
+    fg_kept_mask0 = fg_mask0[idx_batch[0]]
     info["n_kept"] = int(N)
     info["n_crit_kept"] = int(crit_mask0[idx_batch[0]].sum().item())
     info["n_ctrl_kept"] = int(ctrl_mask0[idx_batch[0]].sum().item())
     info["n_ctrlbig_kept"] = int(ctrlbig_mask0[idx_batch[0]].sum().item())
+    info["n_fg_kept"] = int(fg_kept_mask0.sum().item())
+    if return_fg_mask0:
+        return idx_batch, info, fg_kept_mask0
     return idx_batch, info
 
 
@@ -225,7 +251,7 @@ def install(model):
             STATE["last_world_xyz"] = context_world[0].detach().cpu().numpy()
 
         # Minimal-diff 1-point token truncation (same idx for context_feats and context)
-        idx, info = select_token_indices(
+        idx, info, fg_kept_mask = select_token_indices(
             context_world=context_world,
             cond=STATE["cond"],
             crit_boxes=STATE["crit"],
@@ -233,6 +259,7 @@ def install(model):
             ctrlbig_boxes=STATE["ctrlbig"],
             crit_cap=STATE["crit_cap"],
             seed=STATE["seed"],
+            return_fg_mask0=True,
         )
         if idx is not None:
             context_feats = torch.gather(
@@ -300,10 +327,12 @@ def install(model):
             info["n_post_fps"] = int(fi0.numel())
             info["n_crit_post_fps"] = int(crit_kept_mask[fi0].sum().item())
             info["n_ctrl_post_fps"] = int(ctrl_kept_mask[fi0].sum().item())
+            info["n_fg_post_fps"] = int(fg_kept_mask[fi0].sum().item())
         else:
             info["n_post_fps"] = int(context_world_kept.shape[1])
             info["n_crit_post_fps"] = int(crit_kept_mask.sum().item())
             info["n_ctrl_post_fps"] = int(ctrl_kept_mask.sum().item())
+            info["n_fg_post_fps"] = int(fg_kept_mask.sum().item())
 
         STATE["log"] = info
         return (

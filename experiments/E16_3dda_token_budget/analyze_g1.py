@@ -80,24 +80,43 @@ def summarize_offline_cov(cov_path: str):
                     stats[cond]["n_ctrl_kept"].append(info["n_ctrl_kept"])
                     stats[cond]["n_crit_post_fps"].append(info["n_crit_post_fps"])
                     stats[cond]["n_ctrl_post_fps"].append(info["n_ctrl_post_fps"])
+                    if "n_fg_kept" in info:
+                        stats[cond]["n_fg_kept"].append(info["n_fg_kept"])
+                        stats[cond]["n_fg_post_fps"].append(info.get("n_fg_post_fps", 0))
                     stats[cond]["n_kept"].append(info["n_kept"])
                     stats[cond]["n_post_fps"].append(info["n_post_fps"])
                     if "err_deg" in info:
                         stats[cond]["err_deg"].append(info["err_deg"])
                         stats[cond]["err_mm"].append(info["err_mm"])
 
+    has_fg = any("n_fg_kept" in d for d in stats.values())
     print("\n## Offline Token Coverage (all keyframes across 25 test episodes)")
-    print("| Condition | Kept | Crit Kept (med / mean) | Ctrl Kept (med / mean) | Post-FPS | Crit Post-FPS (med / mean) |")
-    print("| :--- | :---: | :---: | :---: | :---: | :---: |")
+    if has_fg:
+        print("| Condition | Kept | FG Kept (med / mean) | Crit Kept (med / mean) | Ctrl Box (med / mean) | Post-FPS | FG Post-FPS (med / mean) | Crit Post-FPS (med / mean) |")
+        print("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
+    else:
+        print("| Condition | Kept | Crit Kept (med / mean) | Ctrl Kept (med / mean) | Post-FPS | Crit Post-FPS (med / mean) |")
+        print("| :--- | :---: | :---: | :---: | :---: | :---: |")
     for cond in sorted(stats.keys()):
         d = stats[cond]
-        print(
-            f"| `{cond}` | {int(np.median(d['n_kept']))} | "
-            f"{np.median(d['n_crit_kept']):.1f} / {np.mean(d['n_crit_kept']):.1f} | "
-            f"{np.median(d['n_ctrl_kept']):.1f} / {np.mean(d['n_ctrl_kept']):.1f} | "
-            f"{int(np.median(d['n_post_fps']))} | "
-            f"{np.median(d['n_crit_post_fps']):.1f} / {np.mean(d['n_crit_post_fps']):.1f} |"
-        )
+        if has_fg:
+            fg_k = f"{np.median(d['n_fg_kept']):.1f} / {np.mean(d['n_fg_kept']):.1f}" if d["n_fg_kept"] else "—"
+            fg_p = f"{np.median(d['n_fg_post_fps']):.1f} / {np.mean(d['n_fg_post_fps']):.1f}" if d["n_fg_post_fps"] else "—"
+            print(
+                f"| `{cond}` | {int(np.median(d['n_kept']))} | {fg_k} | "
+                f"{np.median(d['n_crit_kept']):.1f} / {np.mean(d['n_crit_kept']):.1f} | "
+                f"{np.median(d['n_ctrl_kept']):.1f} / {np.mean(d['n_ctrl_kept']):.1f} | "
+                f"{int(np.median(d['n_post_fps']))} | {fg_p} | "
+                f"{np.median(d['n_crit_post_fps']):.1f} / {np.mean(d['n_crit_post_fps']):.1f} |"
+            )
+        else:
+            print(
+                f"| `{cond}` | {int(np.median(d['n_kept']))} | "
+                f"{np.median(d['n_crit_kept']):.1f} / {np.mean(d['n_crit_kept']):.1f} | "
+                f"{np.median(d['n_ctrl_kept']):.1f} / {np.mean(d['n_ctrl_kept']):.1f} | "
+                f"{int(np.median(d['n_post_fps']))} | "
+                f"{np.median(d['n_crit_post_fps']):.1f} / {np.mean(d['n_crit_post_fps']):.1f} |"
+            )
 
 
 def main():

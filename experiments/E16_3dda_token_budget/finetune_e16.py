@@ -136,6 +136,13 @@ def collate_e16(batch):
     }
 
 
+def _atomic_save(obj, path: str) -> None:
+    """Atomically save a checkpoint to avoid corruption on mid-write Colab disconnect (P1-2)."""
+    tmp_path = f"{path}.tmp"
+    torch.save(obj, tmp_path)
+    os.replace(tmp_path, path)
+
+
 def build_optimizer(model, lr: float, wd: float = 5e-4):
     no_decay = ("bias", "LayerNorm.weight", "LayerNorm.bias")
     groups = [
@@ -225,8 +232,32 @@ def main():
 
     assert args.quaternion_format == "wxyz", "Official diffuser_actor_peract.pth MUST be fine-tuned with wxyz!"
     os.makedirs(args.out_dir, exist_ok=True)
-    with open(os.path.join(args.out_dir, "train_args.json"), "w") as f:
-        json.dump(vars(args), f, indent=2)
+
+    # P1-2: Validate --resume checkpoint condition BEFORE touching train_args.json or model state
+    last_ckpt = os.path.join(args.out_dir, "last.pth")
+    resume_state = None
+    if args.resume and os.path.exists(last_ckpt):
+        resume_state = torch.load(last_ckpt, map_location="cpu")
+        ckpt_cond = resume_state.get("cond")
+        assert ckpt_cond == args.cond, (
+            f"--resume cond mismatch in {last_ckpt}: checkpoint has cond={ckpt_cond!r}, "
+            f"CLI requested cond={args.cond!r}. Use a clean --out-dir per condition!"
+        )
+
+    args_payload = dict(vars(args))
+    args_payload["eval_protocol"] = {
+        "primary_ckpt": f"step_{args.train_iters:05d}.pth",
+        "supplementary_ckpt": "best.pth",
+        "rule": (
+            "Primary 75-ep comparison evaluates the equal-budget endpoint checkpoint "
+            f"(step_{args.train_iters:05d}.pth) to avoid diffusion-loss vs closed-loop selection bias; "
+            "best.pth (lowest val_loss) is logged as supplementary diagnostic."
+        ),
+    }
+    args_tmp = os.path.join(args.out_dir, "train_args.json.tmp")
+    with open(args_tmp, "w") as f:
+        json.dump(args_payload, f, indent=2)
+    os.replace(args_tmp, os.path.join(args.out_dir, "train_args.json"))
 
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -298,23 +329,29 @@ def main():
 
     start_step = 0
     best_val = float("inf")
-    last_ckpt = os.path.join(args.out_dir, "last.pth")
-    if args.resume and os.path.exists(last_ckpt):
-        state = torch.load(last_ckpt, map_location="cpu")
-        model.load_state_dict(state["weight"], strict=True)
-        if "optimizer" in state:
-            optimizer.load_state_dict(state["optimizer"])
-        start_step = int(state.get("iter", 0))
-        best_val = float(state.get("best_val", float("inf")))
-        print(f"[RESUME] Resumed from {last_ckpt} at step {start_step} (best_val={best_val:.4f})", flush=True)
-
-    # Initial val check before fine-tuning
-    if start_step == 0:
-        vloss, ck, cp = evaluate_val_loss(model, val_loader, args.cond, args.crit_cap, args.bypass_fps, device)
-        print(f"[VAL step=0] cond={args.cond} val_loss={vloss:.4f} crit_kept={ck:.1f} crit_post_fps={cp:.1f}", flush=True)
+    if resume_state is not None:
+        model.load_state_dict(resume_state["weight"], strict=True)
+        if "optimizer" in resume_state:
+            optimizer.load_state_dict(resume_state["optimizer"])
+        start_step = int(resume_state.get("iter", 0))
+        best_val = float(resume_state.get("best_val", float("inf")))
+        print(f"[RESUME] Resumed from {last_ckpt} at step {start_step} (cond={args.cond}, best_val={best_val:.4f})", flush=True)
+        del resume_state
 
     log_path = os.path.join(args.out_dir, "train_log.jsonl")
     log_f = open(log_path, "a")
+
+    # Initial val check before fine-tuning (P1-1: record step=0 in train_log.jsonl & initialize best_val)
+    if start_step == 0:
+        vloss, ck, cp = evaluate_val_loss(model, val_loader, args.cond, args.crit_cap, args.bypass_fps, device)
+        print(f"[VAL step=0] cond={args.cond} val_loss={vloss:.4f} crit_kept={ck:.1f} crit_post_fps={cp:.1f}", flush=True)
+        log_f.write(json.dumps({"step": 0, "val_loss": vloss, "crit_kept": ck, "crit_post_fps": cp}) + "\n")
+        log_f.flush()
+        best_val = vloss
+        _atomic_save(
+            {"weight": model.state_dict(), "iter": 0, "best_val": best_val, "cond": args.cond},
+            os.path.join(args.out_dir, "best.pth"),
+        )
 
     model.train()
     model.encoder.backbone.eval()
@@ -366,6 +403,7 @@ def main():
             print(
                 f"[TRAIN step={step:05d}/{args.train_iters}] cond={args.cond} "
                 f"loss={mean_l:.4f} it/s={its:.2f} crit={info.get('n_crit_kept','-')}/{info.get('n_crit_raw','-')} "
+                f"fg={info.get('n_fg_kept','-')} "
                 f"postfps={info.get('n_crit_post_fps','-')}/{info.get('n_post_fps','-')}",
                 flush=True,
             )
@@ -385,7 +423,7 @@ def main():
             log_f.flush()
             if vloss < best_val:
                 best_val = vloss
-                torch.save(
+                _atomic_save(
                     {"weight": model.state_dict(), "iter": step, "best_val": best_val, "cond": args.cond},
                     os.path.join(args.out_dir, "best.pth"),
                 )
@@ -398,8 +436,8 @@ def main():
                 "best_val": best_val,
                 "cond": args.cond,
             }
-            torch.save(ckpt_obj, last_ckpt)
-            torch.save(
+            _atomic_save(ckpt_obj, last_ckpt)
+            _atomic_save(
                 {"weight": model.state_dict(), "iter": step, "best_val": best_val, "cond": args.cond},
                 os.path.join(args.out_dir, f"step_{step:05d}.pth"),
             )
