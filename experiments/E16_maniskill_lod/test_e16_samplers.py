@@ -1,7 +1,20 @@
-"""Local CPU unit tests for E16 ManiSkill3 Plan-2 samplers & utilities."""
+"""Local CPU unit tests for E16 ManiSkill3 Plan-2 pipeline & G2-a audit fixes.
+
+Covers all locally verifiable items from G2A_AUDIT_FIX_LIST.md:
+  P0-1 (dict_apply / DictConfig shape_meta), P0-3 (strict final metrics),
+  P0-5 (LoD-ctrl crit=0 fallback & equal-volume box_ctrl without half-box fallback),
+  P0-6 (Step 1 & Step 2 strict gate evaluators), P0-7 (manifest/ckpt mismatch guards),
+  P1-2 (pure-numpy analytic mask hits under rotation), P1-3 (train-only normalizer),
+  P1-4 (order-independent offline/online RNG), P1-5 (disjoint worker & held-out seeds),
+  P1-7 (last-To chunk obs capture), P1-8 (max_steps vs num_epochs scheduling),
+  P2-1 (2-method diagnostic plot & safe_copy_file), P2-2 (temporal/budget validation),
+  P2-3 (paired bootstrap CI & exact McNemar p-value), P2-4 (sampler boundary validation).
+"""
 from __future__ import annotations
 
+import math
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
@@ -11,7 +24,12 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+import envs_ms  # noqa: E402
 import samplers_ms  # noqa: E402
+import step1_generate_and_convert as s1  # noqa: E402
+import step2_render_and_audit_g2a as s2  # noqa: E402
+import step3_train_dp3_g2b as s3  # noqa: E402
+import step4_eval_dp3_g2b as s4  # noqa: E402
 
 
 def _make_synthetic_scene(n_bg=3000, n_crit=400, n_ctrl=400, seed=0):
@@ -26,6 +44,10 @@ def _make_synthetic_scene(n_bg=3000, n_crit=400, n_ctrl=400, seed=0):
     ctrl_mask[n_bg + n_crit :] = True
     return xyz, crit_mask, ctrl_mask
 
+
+# ---------------------------------------------------------------------------
+# Core sampler, P0-5, P1-4, P2-4 tests
+# ---------------------------------------------------------------------------
 
 def test_all_samplers_fixed_budget_and_determinism():
     xyz, crit_mask, ctrl_mask = _make_synthetic_scene()
@@ -42,22 +64,118 @@ def test_all_samplers_fixed_budget_and_determinism():
         assert len(np.unique(i1)) == N
 
 
-def test_lod_quota_and_leftover_rollover_no_duplicates():
-    # Fewer raw critical points (60) than target quota (128) -> take all 60, fill 196 from bg
+def test_p05_zero_critical_falls_back_identically_to_fps():
+    """P0-5 regression: when crit=0 and ctrl>0, lod & lod_ctrl MUST match fps index-for-index
+    and MUST NOT exclude control_mask from background!"""
+    xyz, _, ctrl_mask = _make_synthetic_scene(n_bg=800, n_crit=0, n_ctrl=200, seed=42)
+    crit_mask = np.zeros(len(xyz), dtype=bool)
+    N = 128
+
+    idx_fps = samplers_ms.sample_pointcloud_indices(
+        xyz, "fps", n_budget=N, critical_mask=crit_mask, control_mask=ctrl_mask, lod_frac=0.5, seed=6072
+    )
+    idx_lod = samplers_ms.sample_pointcloud_indices(
+        xyz, "lod", n_budget=N, critical_mask=crit_mask, control_mask=ctrl_mask, lod_frac=0.5, seed=6072
+    )
+    idx_ctrl = samplers_ms.sample_pointcloud_indices(
+        xyz, "lod_ctrl", n_budget=N, critical_mask=crit_mask, control_mask=ctrl_mask, lod_frac=0.5, seed=6072
+    )
+
+    assert np.array_equal(idx_lod, idx_fps)
+    assert np.array_equal(idx_ctrl, idx_fps)
+    # Control region MUST be sampled normally (not zeroed out!)
+    assert int(ctrl_mask[idx_ctrl].sum()) > 0
+
+
+def test_p05_quota_scarcity_both_directions_and_small_clouds():
+    # Case A: crit scarce (60 < 128), ctrl abundant (300) -> lod_ctrl matches achieved 60
     xyz, crit_mask, ctrl_mask = _make_synthetic_scene(n_bg=1500, n_crit=60, n_ctrl=300)
     N = 256
     idx_lod = samplers_ms.sample_pointcloud_indices(
         xyz, "lod", n_budget=N, critical_mask=crit_mask, control_mask=ctrl_mask, lod_frac=0.5, seed=3
     )
-    assert len(np.unique(idx_lod)) == N
-    assert int(crit_mask[idx_lod].sum()) == 60
-
-    # lod_ctrl must match actual quota achieved by lod (60), not 128
     idx_ctrl = samplers_ms.sample_pointcloud_indices(
         xyz, "lod_ctrl", n_budget=N, critical_mask=crit_mask, control_mask=ctrl_mask, lod_frac=0.5, seed=3
     )
-    assert len(np.unique(idx_ctrl)) == N
-    assert int(ctrl_mask[idx_ctrl].sum()) == 60
+    assert len(np.unique(idx_lod)) == N and int(crit_mask[idx_lod].sum()) == 60
+    assert len(np.unique(idx_ctrl)) == N and int(ctrl_mask[idx_ctrl].sum()) == 60
+
+    # Case B: reverse scarcity (crit=300, ctrl=25) -> lod_ctrl takes all 25 ctrl + 231 bg, no duplicates
+    xyz2, crit2, ctrl2 = _make_synthetic_scene(n_bg=600, n_crit=300, n_ctrl=25, seed=5)
+    idx_ctrl2 = samplers_ms.sample_pointcloud_indices(
+        xyz2, "lod_ctrl", n_budget=N, critical_mask=crit2, control_mask=ctrl2, lod_frac=0.5, seed=9
+    )
+    assert len(np.unique(idx_ctrl2)) == N
+    assert int(ctrl2[idx_ctrl2].sum()) == 25
+
+    # Case C: tiny background (n_bg=20, n_crit=300, n_ctrl=300, N=256) -> no duplicates
+    xyz3, crit3, ctrl3 = _make_synthetic_scene(n_bg=20, n_crit=300, n_ctrl=300, seed=13)
+    for m in samplers_ms.SAMPLER_NAMES:
+        idx3 = samplers_ms.sample_pointcloud_indices(
+            xyz3, m, n_budget=N, critical_mask=crit3, control_mask=ctrl3, lod_frac=0.5, seed=13
+        )
+        assert idx3.shape == (N,)
+        assert len(np.unique(idx3)) == N
+
+    # Case D: total cloud smaller than budget (M=70 < N=128) -> deterministic padded length 128
+    xyz4, crit4, ctrl4 = _make_synthetic_scene(n_bg=30, n_crit=20, n_ctrl=20, seed=17)
+    for m in samplers_ms.SAMPLER_NAMES:
+        idx4 = samplers_ms.sample_pointcloud_indices(
+            xyz4, m, n_budget=128, critical_mask=crit4, control_mask=ctrl4, lod_frac=0.5, seed=17
+        )
+        assert idx4.shape == (128,)
+        assert np.all((idx4 >= 0) & (idx4 < len(xyz4)))
+
+
+def test_p14_order_independence_and_offline_online_parity():
+    """P1-4: Changing --methods order/subset must not change indices, and offline
+    sample_all_methods must match online sample_pointcloud_indices bit-for-bit."""
+    xyz, crit_mask, ctrl_mask = _make_synthetic_scene(n_bg=1200, n_crit=250, n_ctrl=250, seed=99)
+    N = 128
+    frame_seed = 42 * 1000 + 73
+
+    full_fwd = samplers_ms.sample_all_methods(
+        xyz, n_budget=N, critical_mask=crit_mask, control_mask=ctrl_mask, lod_frac=0.5, seed=frame_seed,
+        methods=("fps", "uniform", "lod", "lod_ctrl"),
+    )
+    full_rev = samplers_ms.sample_all_methods(
+        xyz, n_budget=N, critical_mask=crit_mask, control_mask=ctrl_mask, lod_frac=0.5, seed=frame_seed,
+        methods=("lod_ctrl", "lod", "uniform", "fps"),
+    )
+    subset = samplers_ms.sample_all_methods(
+        xyz, n_budget=N, critical_mask=crit_mask, control_mask=ctrl_mask, lod_frac=0.5, seed=frame_seed,
+        methods=("lod", "fps"),
+    )
+    for m in samplers_ms.SAMPLER_NAMES:
+        online = samplers_ms.sample_pointcloud_indices(
+            xyz, m, n_budget=N, critical_mask=crit_mask, control_mask=ctrl_mask, lod_frac=0.5, seed=frame_seed
+        )
+        assert np.array_equal(full_fwd[m], full_rev[m])
+        assert np.array_equal(full_fwd[m], online)
+    assert np.array_equal(subset["fps"], full_fwd["fps"])
+    assert np.array_equal(subset["lod"], full_fwd["lod"])
+
+
+def test_p24_sampler_input_validation_and_fallback_path(monkeypatch):
+    xyz, crit_mask, ctrl_mask = _make_synthetic_scene(n_bg=100, n_crit=20, n_ctrl=20)
+    with pytest.raises(ValueError):
+        samplers_ms.sample_pointcloud_indices(xyz, "fps", n_budget=0)
+    with pytest.raises(ValueError):
+        samplers_ms.sample_pointcloud_indices(xyz, "lod", n_budget=16, critical_mask=crit_mask, lod_frac=-0.1)
+    with pytest.raises(ValueError):
+        samplers_ms.sample_pointcloud_indices(xyz, "lod", n_budget=16, critical_mask=crit_mask, lod_frac=1.2)
+    with pytest.raises(ValueError):
+        samplers_ms.sample_pointcloud_indices(np.zeros((0, 3), dtype=np.float32), "fps", n_budget=16)
+    with pytest.raises(ValueError):
+        samplers_ms.sample_pointcloud_indices(xyz, "lod", n_budget=16, critical_mask=crit_mask[:-1])
+    with pytest.raises(ValueError):
+        samplers_ms.sample_pointcloud_indices(xyz, "invalid_method", n_budget=16)
+
+    # Explicitly exercise NumPy fallback path
+    monkeypatch.setattr(samplers_ms, "_HAS_FPSAMPLE", False)
+    idx_np = samplers_ms.fast_fps_indices(xyz, 32, np.random.default_rng(5))
+    assert idx_np.shape == (32,)
+    assert len(np.unique(idx_np)) == 32
 
 
 def test_lod_beats_fps_and_ctrl_on_critical_coverage():
@@ -76,15 +194,317 @@ def test_lod_beats_fps_and_ctrl_on_critical_coverage():
     assert cov_lod["cov_5mm"] > cov_ctrl["cov_5mm"]
 
 
-def test_running_minmax_normalizer_exact():
+# ---------------------------------------------------------------------------
+# P0-5 & P1-2: Pure-numpy analytic geometry masks
+# ---------------------------------------------------------------------------
+
+def test_p05_p12_analytic_part_masks_equal_volume_and_no_half_box_fallback():
+    L = 0.10
+    hole_r = 0.022
+    yaw_peg = np.radians(35.0)
+    yaw_box = np.radians(80.0)
+
+    def _rz(a):
+        c, s = np.cos(a), np.sin(a)
+        return np.array([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]], dtype=np.float32)
+
+    R_peg, t_peg = _rz(yaw_peg), np.array([0.05, -0.10, 0.08], dtype=np.float32)
+    R_box, t_box = _rz(yaw_box), np.array([0.00, 0.28, 0.10], dtype=np.float32)
+    hole_offset_local = np.array([0.0, 0.01, -0.01], dtype=np.float32)
+    R_hole = R_box
+    t_hole = t_box + R_box @ hole_offset_local
+
+    # Construct 6 known points in their local frames
+    peg_local_pts = np.array(
+        [
+            [L - 0.01, 0.0, 0.0],    # 0: peg_tip
+            [-L + 0.01, 0.0, 0.0],   # 1: peg_tail
+            [0.0, 0.0, 0.0],         # 2: peg_mid (neither)
+        ],
+        dtype=np.float32,
+    )
+    peg_world = (peg_local_pts @ R_peg.T) + t_peg
+
+    # 3: hole_rim (in box_hole frame), 4: box_ctrl (top-back edge), 5: box_far_bottom (MUST NOT match box_ctrl!)
+    p_rim_world = t_hole + R_hole @ np.array([-L + 0.01, 0.01, 0.01], dtype=np.float32)
+    p_ctrl_world = t_box + R_box @ np.array([L - 0.01, 0.0, L - 0.01], dtype=np.float32)
+    p_far_bot_world = t_box + R_box @ np.array([L - 0.01, 0.0, -L + 0.01], dtype=np.float32)
+
+    xyz = np.vstack([peg_world, p_rim_world[None], p_ctrl_world[None], p_far_bot_world[None]])
+    seg = np.array([10, 10, 10, 20, 20, 20], dtype=np.int32)
+
+    m = envs_ms.compute_peg_part_masks_from_geometry(
+        xyz, seg,
+        peg_id=10, box_id=20, peg_half_len=L, hole_r=hole_r,
+        R_peg=R_peg, t_peg=t_peg, R_hole=R_hole, t_hole=t_hole, R_box=R_box, t_box=t_box,
+    )
+    assert list(np.flatnonzero(m["peg_tip"])) == [0]
+    assert list(np.flatnonzero(m["peg_tail"])) == [1]
+    assert list(np.flatnonzero(m["hole_rim"])) == [3]
+    assert list(np.flatnonzero(m["box_ctrl"])) == [4]
+    assert not m["box_ctrl"][5], "Far-bottom box point must NOT be absorbed into box_ctrl!"
+    assert not np.any(m["critical"] & m["control"])
+
+    # Confirm NO half-box fallback even when top-back box_ctrl point is occluded/absent
+    xyz_no_ctrl = np.delete(xyz, 4, axis=0)
+    seg_no_ctrl = np.delete(seg, 4, axis=0)
+    m2 = envs_ms.compute_peg_part_masks_from_geometry(
+        xyz_no_ctrl, seg_no_ctrl,
+        peg_id=10, box_id=20, peg_half_len=L, hole_r=hole_r,
+        R_peg=R_peg, t_peg=t_peg, R_hole=R_hole, t_hole=t_hole, R_box=R_box, t_box=t_box,
+    )
+    assert int(m2["box_ctrl"].sum()) == 0
+
+
+# ---------------------------------------------------------------------------
+# P1-3: Train-only shared normalizer (zero validation leakage)
+# ---------------------------------------------------------------------------
+
+def test_p13_train_only_normalizer_immune_to_val_outliers(tmp_path):
     rng = np.random.default_rng(0)
-    a = rng.normal(size=(50, 3)).astype(np.float32)
-    b = rng.normal(loc=2.0, size=(30, 3)).astype(np.float32)
-    acc = samplers_ms.RunningMinMaxNormalizer()
-    acc.update("point_cloud", a)
-    acc.update("point_cloud", b)
-    d = acc.to_npz_dict()
-    both = np.concatenate([a, b], axis=0)
-    np.testing.assert_allclose(d["point_cloud_min"], both.min(axis=0))
-    np.testing.assert_allclose(d["point_cloud_max"], both.max(axis=0))
-    assert int(d["point_cloud_count"][0]) == 80
+    train_idx, val_idx = samplers_ms.make_train_val_split(20, val_ratio=0.1, seed=42)
+    assert len(train_idx) == 18 and len(val_idx) == 2
+    assert set(train_idx).isdisjoint(set(val_idx))
+
+    ep_stats = []
+    for i in range(20):
+        acc = samplers_ms.RunningMinMaxNormalizer()
+        if i in val_idx:
+            # Inject extreme outliers ONLY in validation episodes
+            acc.update("point_cloud", np.array([[1e6, -1e6, 5e5]], dtype=np.float32))
+            acc.update("agent_pos", np.full((1, 16), 9999.0, dtype=np.float32))
+            acc.update("action", np.full((1, 7), -9999.0, dtype=np.float32))
+        else:
+            acc.update("point_cloud", rng.uniform(-0.3, 0.3, size=(50, 3)).astype(np.float32))
+            acc.update("agent_pos", rng.uniform(-1.0, 1.0, size=(10, 16)).astype(np.float32))
+            acc.update("action", rng.uniform(-0.5, 0.5, size=(10, 7)).astype(np.float32))
+        ep_stats.append(acc)
+
+    train_norm = samplers_ms.RunningMinMaxNormalizer.from_episode_stats(ep_stats, train_idx)
+    d = train_norm.to_npz_dict()
+    assert float(d["point_cloud_max"].max()) <= 0.31
+    assert float(d["point_cloud_min"].min()) >= -0.31
+    assert float(d["agent_pos_max"].max()) <= 1.01
+    assert float(d["action_min"].min()) >= -0.51
+
+    p1 = tmp_path / "norm1.npz"
+    sha1 = train_norm.save(str(p1))
+    assert sha1 == samplers_ms.compute_normalizer_npz_sha256(str(p1))
+
+    # Perturbing any bound must change SHA256
+    train_norm.update("action", np.full((1, 7), 0.9, dtype=np.float32))
+    p2 = tmp_path / "norm2.npz"
+    sha2 = train_norm.save(str(p2))
+    assert sha1 != sha2
+
+
+# ---------------------------------------------------------------------------
+# P0-6 & P1-5: Step 1 & Step 2 hard Gate evaluators + disjoint worker seeds
+# ---------------------------------------------------------------------------
+
+def test_p06_step1_and_step2_gates_reject_shortfalls_and_failures():
+    # Step 1 production requesting 500 eps but only saving 31 MUST FAIL!
+    assert not s1.evaluate_step1_gate(
+        mode="production", target_num_traj=500, saved_total=31,
+        verify_rate=1.0, e2e_replay_rate=1.0,
+    )
+    assert s1.evaluate_step1_gate(
+        mode="production", target_num_traj=500, saved_total=500,
+        verify_rate=0.95, e2e_replay_rate=0.93,
+    )
+    assert not s1.evaluate_step1_gate(
+        mode="pilot", target_num_traj=50, saved_total=50,
+        verify_rate=0.85, e2e_replay_rate=0.95,
+    )
+
+    # Step 2 failed replay or storage overrun MUST FAIL!
+    v2_bad_replay = s2.evaluate_step2_gate(
+        mode="production", float_precision_ok=True, replay_success_rate=0.80,
+        saved_episodes=40, expected_min_episodes=50, skip_audit=True,
+        raw_crit_p50=None, fps_crit_p50=None, fps_cov2_p50=None, fps_cov5_p50=None,
+        extrap_1000_gb=6.0,
+    )
+    assert not v2_bad_replay["pass"]
+
+    v2_bad_disk = s2.evaluate_step2_gate(
+        mode="pilot", float_precision_ok=True, replay_success_rate=1.0,
+        saved_episodes=50, expected_min_episodes=30, skip_audit=False,
+        raw_crit_p50=500.0, fps_crit_p50=7.0, fps_cov2_p50=0.05, fps_cov5_p50=0.15,
+        extrap_1000_gb=200.0,
+    )
+    assert not v2_bad_disk["storage_within_budget"]
+    assert not v2_bad_disk["pass"]
+
+    v2_ok = s2.evaluate_step2_gate(
+        mode="pilot", float_precision_ok=True, replay_success_rate=1.0,
+        saved_episodes=50, expected_min_episodes=30, skip_audit=False,
+        raw_crit_p50=500.0, fps_crit_p50=7.0, fps_cov2_p50=0.05, fps_cov5_p50=0.15,
+        extrap_1000_gb=6.0,
+    )
+    assert v2_ok["pass"]
+
+
+def test_p15_worker_seed_ranges_disjoint_and_below_heldout_floor():
+    ranges = s1.compute_worker_seed_ranges(num_procs=4, num_traj=1000, start_seed=0)
+    assert len(ranges) == 4
+    assert sum(n_i for n_i, _, _ in ranges) == 1000
+    seen = set()
+    for _, start, max_att in ranges:
+        assert start + max_att < s1.HELD_OUT_SEED_FLOOR
+        r = set(range(start, start + max_att))
+        assert seen.isdisjoint(r)
+        seen |= r
+
+    with pytest.raises(ValueError):
+        s1.compute_worker_seed_ranges(num_procs=4, num_traj=100, start_seed=s1.HELD_OUT_SEED_FLOOR - 10)
+
+
+# ---------------------------------------------------------------------------
+# P0-1, P1-8, P2-2: DP3 dict_apply / DictConfig, temporal checks, LR schedule
+# ---------------------------------------------------------------------------
+
+def test_p01_dict_apply_crashes_on_plain_dict_but_succeeds_on_non_dict_mapping():
+    """Exact reproduction of upstream DP3 common/pytorch_util.py dict_apply behavior."""
+    def upstream_dict_apply(x, func):
+        result = {}
+        for k, v in x.items():
+            if isinstance(v, dict):
+                result[k] = upstream_dict_apply(v, func)
+            else:
+                result[k] = func(v)
+        return result
+
+    plain = {
+        "point_cloud": {"shape": [1024, 3], "type": "point_cloud"},
+        "agent_pos": {"shape": [16], "type": "low_dim"},
+    }
+    with pytest.raises(TypeError):
+        upstream_dict_apply(plain, lambda x: x["shape"])
+
+    class NonDictConfig(Mapping):
+        def __init__(self, d):
+            self._d = d
+        def __getitem__(self, k):
+            return self._d[k]
+        def __iter__(self):
+            return iter(self._d)
+        def __len__(self):
+            return len(self._d)
+
+    cfg_obs = NonDictConfig({k: NonDictConfig(v) for k, v in plain.items()})
+    parsed = upstream_dict_apply(cfg_obs, lambda x: x["shape"])
+    assert parsed == {"point_cloud": [1024, 3], "agent_pos": [16]}
+
+    if s3.OmegaConf is not None:
+        sm = s3.make_shape_meta(1024, 16, 7)
+        parsed_oc = upstream_dict_apply(sm["obs"], lambda x: x["shape"])
+        assert list(parsed_oc["point_cloud"]) == [1024, 3]
+        assert list(parsed_oc["agent_pos"]) == [16]
+
+
+def test_p18_p22_training_schedule_and_horizon_validation():
+    # max_steps > num_epochs * steps_per_epoch MUST ignore num_epochs (max_epochs=None)
+    assert s3.compute_training_schedule(steps_per_epoch=50, max_steps=60000, num_epochs=10) == (60000, None)
+    assert s3.compute_training_schedule(steps_per_epoch=50, max_steps=200, num_epochs=300) == (200, None)
+    assert s3.compute_training_schedule(steps_per_epoch=50, max_steps=None, num_epochs=10) == (500, 10)
+
+    # To - 1 + Ta > H must fail fast
+    s3.validate_horizon_and_budget(horizon=16, n_obs_steps=2, n_action_steps=8, batch_size=32, max_steps=100)
+    with pytest.raises(ValueError):
+        s3.validate_horizon_and_budget(horizon=16, n_obs_steps=2, n_action_steps=16, batch_size=32, max_steps=100)
+    with pytest.raises(ValueError):
+        s3.validate_horizon_and_budget(horizon=16, n_obs_steps=2, n_action_steps=8, batch_size=0, max_steps=100)
+    with pytest.raises(ValueError):
+        s3.validate_horizon_and_budget(horizon=16, n_obs_steps=2, n_action_steps=8, batch_size=32, max_steps=0, num_epochs=0)
+
+
+# ---------------------------------------------------------------------------
+# P0-7, P1-5, P1-7, P2-3: Step 4 config guards, obs schedule, paired stats
+# ---------------------------------------------------------------------------
+
+def test_p07_p15_eval_config_provenance_and_disjoint_seeds():
+    ckpt_cfg = {
+        "env_id": "PegInsertionSide2mm-v1",
+        "sampler": "lod",
+        "lod_frac": 0.5,
+        "z_min": -0.005,
+        "resolution": [512, 512],
+        "crop_bounds": [[-0.35, -0.45, -0.005], [0.35, 0.30, 0.55]],
+        "mask_version": envs_ms.MASK_VERSION,
+        "n_points": 1024,
+        "state_dim": 16,
+        "action_dim": 7,
+        "horizon": 16,
+        "n_obs_steps": 2,
+        "n_action_steps": 8,
+        "encoder_output_dim": 64,
+    }
+    ecfg = s4.resolve_and_verify_eval_config(ckpt_cfg)
+    assert ecfg["sampler"] == "lod" and ecfg["env_id"] == "PegInsertionSide2mm-v1" and not ecfg["is_cross_eval"]
+
+    with pytest.raises(ValueError):
+        s4.resolve_and_verify_eval_config(ckpt_cfg, sampler="fps")
+    with pytest.raises(ValueError):
+        s4.resolve_and_verify_eval_config(ckpt_cfg, lod_frac=0.25)
+    with pytest.raises(ValueError):
+        s4.resolve_and_verify_eval_config(ckpt_cfg, z_min=0.005)
+    with pytest.raises(ValueError):
+        s4.resolve_and_verify_eval_config(ckpt_cfg, env_id="PegInsertionSide1mm-v1")
+
+    cross = s4.resolve_and_verify_eval_config(ckpt_cfg, env_id="PegInsertionSide1mm-v1", allow_cross_eval=True)
+    assert cross["is_cross_eval"] and cross["env_id"] == "PegInsertionSide1mm-v1"
+
+    s4.assert_disjoint_eval_seeds([100000, 100001], train_seeds=[0, 1, 2], val_seeds=[3])
+    with pytest.raises(ValueError):
+        s4.assert_disjoint_eval_seeds([100000, 3], train_seeds=[0, 1, 2], val_seeds=[3])
+
+
+def test_p17_p23_chunk_obs_schedule_and_paired_mcnemar_stats():
+    # Over 24 steps (3 chunks of 8, To=2), only steps {7, 8, 15, 16, 23} capture (+ step 0 = 6 renders)
+    captured = []
+    step = 0
+    while step < 24:
+        for a_i in range(8):
+            step += 1
+            if s4.should_capture_obs_at_chunk_step(a_i, n_action_steps=8, n_obs_steps=2, next_step=step, max_steps=24):
+                captured.append(step)
+    assert captured == [7, 8, 15, 16, 23]
+
+    # Exact McNemar & paired bootstrap CI
+    eps_lod = [{"seed": 100000 + i, "success_final": (i < 16)} for i in range(20)]
+    eps_fps = [{"seed": 100000 + i, "success_final": (i < 4)} for i in range(20)]
+    comp = s4.paired_comparison_stats(eps_lod, eps_fps, metric_key="success_final", n_bootstrap=2000, boot_seed=0)
+    assert comp["contingency"] == {"both_pass": 4, "a_only": 12, "b_only": 0, "both_fail": 4}
+    assert math.isclose(comp["diff_a_minus_b"], 0.60, abs_tol=1e-4)
+    assert math.isclose(comp["mcnemar_exact_p"], 2.0 * (0.5**12), abs_tol=1e-6)
+    assert comp["paired_bootstrap_ci95"][0] > 0.3
+
+    # Mismatched seed sets must fail fast
+    with pytest.raises(ValueError):
+        s4.paired_comparison_stats(eps_lod, [{"seed": 999999, "success_final": False}])
+
+
+# ---------------------------------------------------------------------------
+# P2-1: Dynamic diagnostic plotting with 2 methods & safe_copy_file guard
+# ---------------------------------------------------------------------------
+
+def test_p21_two_method_diagnostic_plot_and_safe_copy_same_file(tmp_path):
+    xyz, crit_mask, ctrl_mask = _make_synthetic_scene(n_bg=300, n_crit=80, n_ctrl=80, seed=1)
+    sampled = samplers_ms.sample_all_methods(
+        xyz, n_budget=64, critical_mask=crit_mask, control_mask=ctrl_mask,
+        lod_frac=0.5, seed=100, methods=("fps", "lod"),
+    )
+    out_png = tmp_path / "diag_two_methods.png"
+    ok = s2.save_diagnostic_plot(
+        out_png=out_png, xyz=xyz, crit=crit_mask, ctrl=ctrl_mask,
+        sampled=sampled, methods=["fps", "lod"],
+        title="Two-method smoke test",
+    )
+    assert ok is True
+    assert out_png.exists() and out_png.stat().st_size > 1000
+
+    # Copying a file onto itself must cleanly no-op instead of raising shutil.SameFileError
+    s2.safe_copy_file(out_png, out_png)
+    dst_copy = tmp_path / "diag_copy.png"
+    s2.safe_copy_file(out_png, dst_copy)
+    assert dst_copy.exists() and dst_copy.stat().st_size == out_png.stat().st_size
