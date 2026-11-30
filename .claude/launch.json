@@ -6,6 +6,12 @@
       "runtimeExecutable": "envs/win-p1/venv/Scripts/python.exe",
       "runtimeArgs": ["-m", "http.server", "8771", "--bind", "127.0.0.1", "--directory", "viz/site"],
       "port": 8771
+    },
+    {
+      "name": "e15-viz",
+      "runtimeExecutable": "envs/win-p1/venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "http.server", "8772", "--bind", "127.0.0.1", "--directory", "runs/E15_sam2act_local_coarsening/web"],
+      "port": 8772
     }
   ]
 }
