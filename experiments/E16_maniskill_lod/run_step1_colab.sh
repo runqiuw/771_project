@@ -18,6 +18,11 @@ echo "=== Syncing code from ${CODE_SRC} -> ${CODE_LOCAL} ==="
 rm -rf "${CODE_LOCAL}"
 cp -r "${CODE_SRC}" "${CODE_LOCAL}"
 
+echo "=== Installing Mesa software Vulkan ICD (required by SAPIEN RenderMaterial on CPU VM) ==="
+if [ ! -f /usr/share/vulkan/icd.d/lvp_icd.x86_64.json ]; then
+  apt-get update -qq && apt-get install -y -qq --no-install-recommends mesa-vulkan-drivers libvulkan1 > /dev/null
+fi
+
 echo "=== Setting up uv + Python 3.11 CPU env (${VENV}) ==="
 if ! command -v uv >/dev/null 2>&1; then
   curl -LsSf https://astral.sh/uv/install.sh | sh
