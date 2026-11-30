@@ -428,13 +428,15 @@ def main(argv: Optional[List[str]] = None) -> None:
                     writers[m].append_episode(pc_arr, st_arr, act_arr)
                 t_zarr_sec += time.perf_counter() - tz0
 
-            if (ep_idx + 1) % 5 == 0 or (ep_idx + 1) == len(traj_keys):
+            if (ep_idx + 1) in (1, 2) or (ep_idx + 1) % 5 == 0 or (ep_idx + 1) == len(traj_keys):
                 elapsed = time.perf_counter() - t_wall0
                 print(
                     f"[Step 2] ep {ep_idx+1}/{len(traj_keys)} | frames={total_frames} | "
                     f"align_frames={len(align_stats['raw_crit'])} | "
                     f"replay_ok={replay_successes}/{ep_idx+1} | "
-                    f"fps_proc={total_frames/max(elapsed,1e-3):.1f} fr/s",
+                    f"speed={total_frames/max(elapsed,1e-3):.1f} fr/s "
+                    f"(render={t_render_sec/max(total_frames,1)*1000:.1f}ms, "
+                    f"sample={t_sample_sec/max(total_frames,1)*1000:.1f}ms)",
                     flush=True,
                 )
 

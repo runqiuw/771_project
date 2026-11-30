@@ -20,10 +20,12 @@ rm -rf "${CODE_LOCAL}"
 cp -r "${CODE_SRC}" "${CODE_LOCAL}"
 
 echo "=== Configuring Vulkan ICD / EGL for headless SAPIEN rendering ==="
-mkdir -p /usr/share/vulkan/icd.d /usr/share/glvnd/egl_vendor.d
-wget -q https://raw.githubusercontent.com/haosulab/ManiSkill/main/docker/nvidia_icd.json -O /usr/share/vulkan/icd.d/nvidia_icd.json
-wget -q https://raw.githubusercontent.com/haosulab/ManiSkill/main/docker/10_nvidia.json -O /usr/share/glvnd/egl_vendor.d/10_nvidia.json
-apt-get update -qq && apt-get install -y -qq --no-install-recommends libvulkan-dev vulkan-tools > /dev/null
+if [ ! -f /usr/share/vulkan/icd.d/nvidia_icd.json ] || ! command -v vulkaninfo >/dev/null 2>&1; then
+  mkdir -p /usr/share/vulkan/icd.d /usr/share/glvnd/egl_vendor.d
+  wget -q https://raw.githubusercontent.com/haosulab/ManiSkill/main/docker/nvidia_icd.json -O /usr/share/vulkan/icd.d/nvidia_icd.json
+  wget -q https://raw.githubusercontent.com/haosulab/ManiSkill/main/docker/10_nvidia.json -O /usr/share/glvnd/egl_vendor.d/10_nvidia.json
+  apt-get update -qq && apt-get install -y -qq --no-install-recommends libvulkan-dev vulkan-tools > /dev/null
+fi
 
 echo "=== Setting up uv + Python 3.11 GPU env (${VENV}, cu128 for RTX PRO 6000 sm_120) ==="
 if ! command -v uv >/dev/null 2>&1; then

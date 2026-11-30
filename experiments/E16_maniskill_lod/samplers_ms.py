@@ -77,10 +77,21 @@ def fast_fps_indices(
     pts = np.ascontiguousarray(xyz, dtype=np.float32)
     if use_fpsample and _HAS_FPSAMPLE and m >= 64:
         start_idx = int(rng.integers(m))
-        # bucket_fps_kdline_sampling requires h >= 1 and works best for m >= 64
-        h = 5 if m >= 4096 else 3
+        # Choose KD-line bucket depth h so each bucket stays small (~200-800 pts)
+        if m >= 100_000:
+            h = 9
+        elif m >= 20_000:
+            h = 7
+        elif m >= 4096:
+            h = 5
+        else:
+            h = 3
         try:
             idx = fpsample.bucket_fps_kdline_sampling(pts, n, h=h, start_idx=start_idx)
+            return np.asarray(idx, dtype=np.int64)
+        except TypeError:
+            # Older fpsample builds do not accept start_idx on bucket_fps_kdline_sampling
+            idx = fpsample.bucket_fps_kdline_sampling(pts, n, h=h)
             return np.asarray(idx, dtype=np.int64)
         except Exception:
             idx = fpsample.fps_sampling(pts, n, start_idx=start_idx)
