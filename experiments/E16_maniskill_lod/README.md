@@ -1,7 +1,7 @@
 # E16_maniskill_lod
 
 - **Question:** Under a fixed point budget ($N = 1024$) on real physical millimeter / sub-millimeter contact-rich insertion in ManiSkill3 (`PegInsertionSide` 2 / 1 / 0.5 mm and later `PlugCharger-v1` 0.5 mm), does allocating points to task-critical local geometry (`LoD`) outperform `FPS`, `Uniform`, and quota-matched equal-volume non-critical `LoD-ctrl` using unmodified official **DP3** (`@47385d9`, 0 network edits, shared train-only pre-sampling normalizer)?
-- **Phase / status:** Plan 2 (mainline, branch `exp/plan23-maniskill-lod`) · **Audit-hardened code ready for 15-min Joint G4 Smoke Test** before launching full-scale 500–1000 ep Gate **G2-b**.
+- **Phase / status:** Plan 2 (mainline, branch `exp/plan23-maniskill-lod`) · **Parameters frozen (`physx_cpu` + GPU render default, `z_min = +0.003 m`, 4-shard Step 4 eval + merge, 1-min G4 `sm_120` preflight gate) — ready to launch 500-ep Gate G2-b on real G4.**
 
 ---
 
@@ -44,6 +44,10 @@
   ```bash
   bash /content/drive/MyDrive/771_plan23/code/E16_maniskill_lod/run_g4_smoke_colab.sh
   ```
+- **1-Minute G4 (`sm_120`) CUDA/Vulkan/DP3 Preflight Gate (run FIRST on real G4 before G2-b):**
+  ```bash
+  STAGE=preflight REQUIRE_SM120=1 bash /content/drive/MyDrive/771_plan23/code/E16_maniskill_lod/run_g2b_colab.sh
+  ```
 - **Step 1 (Colab CPU High-RAM, 0 GPU CU):**
   ```bash
   # Pilot (50 eps) or Production (500 eps):
@@ -51,12 +55,12 @@
       --mode production --env-id PegInsertionSide2mm-v1 --num-traj 500 --num-procs 4 \
       --out-dir /content/g2b_step1 --out-name peg2mm_500_pd_ee_delta_pose.h5
   ```
-- **Step 2 (Colab G4 GPU, verified streaming Zarr + train-only normalizer + manifest):**
+- **Step 2 (Colab G4 GPU, verified streaming Zarr + train-only normalizer + manifest, frozen `z_min=+0.003`):**
   ```bash
   python experiments/E16_maniskill_lod/step2_render_and_audit_g2a.py \
       --mode production --traj-path /content/g2b_step1/peg2mm_500_pd_ee_delta_pose.h5 \
       --out-dir /content/g2b_step2 --zarr-dir /content/zarr_g2b \
-      --methods fps,lod --z-min -0.005 --skip-audit --width 512 --height 512 --n-points 1024 --lod-frac 0.5
+      --methods fps,lod --z-min 0.003 --skip-audit --width 512 --height 512 --n-points 1024 --lod-frac 0.5
   ```
 - **Step 3 (Colab G4 GPU, unmodified official DP3 `@47385d9`, fixed 60k step budget + resumable):**
   ```bash
@@ -64,24 +68,22 @@
       --dp3-repo /content/3D-Diffusion-Policy \
       --zarr-path /content/zarr_g2b/PegInsertionSide2mm-v1_lod_n1024.zarr \
       --shared-norm /content/zarr_g2b/PegInsertionSide2mm-v1_shared_normalizer.npz \
-      --sampler lod --seed 42 --max-steps 60000 --save-every-steps 20000 --batch-size 128 \
+      --sampler lod --expected-z-min 0.003 --seed 42 --max-steps 60000 --save-every-steps 20000 --batch-size 128 \
       --out-dir /content/runs/dp3_2mm_lod_s42 \
       --sync-dir /content/drive/MyDrive/771_plan23/g2b/dp3_2mm_lod_s42
   ```
-- **Step 4a (Freeze 100-ep held-out initial-state manifest once per task):**
+- **Step 4a (Freeze 100-ep held-out initial-state manifest once per task; already frozen for 2mm on Drive):**
   ```bash
   python experiments/E16_maniskill_lod/step4_eval_dp3_g2b.py \
       --freeze-init-manifest /content/drive/MyDrive/771_plan23/g2b/heldout_2mm_100.h5 \
       --env-id PegInsertionSide2mm-v1 --start-seed 100000 --num-episodes 100 --sim-backend physx_cpu
   ```
-- **Step 4b (Paired closed-loop evaluation on frozen manifest, strict final @ step 300):**
+- **Step 4b (Paired closed-loop evaluation on frozen manifest, default `physx_cpu` + GPU render, 4-way sharded + merge):**
   ```bash
-  python experiments/E16_maniskill_lod/step4_eval_dp3_g2b.py \
-      --dp3-repo /content/3D-Diffusion-Policy \
-      --ckpt /content/runs/dp3_2mm_lod_s42/ckpt_final.pt \
-      --init-manifest /content/drive/MyDrive/771_plan23/g2b/heldout_2mm_100.h5 \
-      --num-episodes 100 --num-envs 16 --max-steps 300 \
-      --out-json /content/drive/MyDrive/771_plan23/g2b/eval_2mm_lod_s42.json
+  CKPT=/content/runs/dp3_2mm_lod_s42/ckpt_final.pt \
+  OUT_JSON=/content/drive/MyDrive/771_plan23/g2b/eval_2mm_lod_s42.json \
+  INIT_MANIFEST=/content/drive/MyDrive/771_plan23/g2a/g4_smoke_report/heldout_PegInsertionSide2mm_100.h5 \
+  NUM_SHARDS=4 bash experiments/E16_maniskill_lod/run_step4_sharded.sh
   ```
 - **Step 4c (Paired statistical comparison: diff, bootstrap 95% CI, exact McNemar p):**
   ```bash

@@ -510,6 +510,107 @@ def test_p21_two_method_diagnostic_plot_and_safe_copy_same_file(tmp_path):
     assert dst_copy.exists() and dst_copy.stat().st_size == out_png.stat().st_size
 
 
+def test_frozen_g2b_defaults_and_step4_sharding_merge(tmp_path):
+    """Verify frozen Gate G2-b defaults (z_min=+0.003, step4 physx_cpu) and sharded eval merge."""
+    assert math.isclose(envs_ms.DEFAULT_Z_MIN, 0.003, abs_tol=1e-9)
+    assert math.isclose(envs_ms.DEFAULT_PEG_CROP_BOUNDS[0][2], 0.003, abs_tol=1e-9)
+    assert math.isclose(envs_ms.make_crop_bounds()[0][2], 0.003, abs_tol=1e-9)
+
+    a2 = s2.parse_args(["--traj-path", "a.h5", "--out-dir", "o"])
+    assert math.isclose(a2.z_min, 0.003, abs_tol=1e-9)
+
+    a4 = s4.parse_args(["--dp3-repo", "r", "--ckpt", "c.pt", "--out-json", "o.json"])
+    assert a4.sim_backend == "physx_cpu"
+    assert a4.num_envs == 1
+    assert a4.shard_idx == 0 and a4.num_shards == 1
+
+    # Strided sharding covers all 100 items disjointly and in exact union
+    all_seeds = [100000 + i for i in range(100)]
+    num_shards = 4
+    shard_payloads = []
+    shard_files = []
+    for sh_i in range(num_shards):
+        g_idx, sh_seeds = s4.select_shard_items(all_seeds, sh_i, num_shards)
+        assert len(sh_seeds) == 25
+        eps = [
+            {
+                "global_index": gi,
+                "seed": sd,
+                "eval_steps": 300,
+                "success_final": (gi % 3 == 0),
+                "success_ever": (gi % 2 == 0),
+                "ever_grasped": True,
+                "ever_near_hole": (gi % 2 == 0),
+                "ever_aligned_strict": (gi % 3 == 0),
+            }
+            for gi, sd in zip(g_idx, sh_seeds)
+        ]
+        agg = s4.aggregate_episode_metrics(eps)
+        payload = {
+            "primary_endpoint": "strict_final_success_at_step_300",
+            "ckpt": "/runs/lod/ckpt_final.pt",
+            "ckpt_weights_key": "ema_state_dict",
+            "ckpt_global_step": 60000,
+            "ckpt_normalizer_sha256": "abc123",
+            "ckpt_dp3_git_commit": "47385d9d6f5b",
+            "env_id": "PegInsertionSide2mm-v1",
+            "sampler": "lod",
+            "n_points": 1024,
+            "lod_frac": 0.5,
+            "z_min": 0.003,
+            "crop_bounds": [[-0.35, -0.45, 0.003], [0.35, 0.55, 0.45]],
+            "mask_version": envs_ms.MASK_VERSION,
+            "is_cross_eval": False,
+            "cross_eval_overrides": [],
+            "init_manifest": "heldout_100.h5",
+            "max_init_fingerprint_diff": 3e-7 if sh_i < 3 else 5e-7,
+            "diffusion_rng_mode": "fork_rng_per_batch_decision_step",
+            "sim_backend": "physx_cpu",
+            "num_envs": 1,
+            "max_steps": 300,
+            "shard_idx": sh_i,
+            "num_shards": num_shards,
+            "total_requested_episodes": 100,
+            **agg,
+            "total_sim_steps": 25 * 300,
+            "total_render_captures": 25 * 75,
+            "wall_sec": 120.0 + sh_i * 5.0,
+            "episodes": eps,
+        }
+        shard_payloads.append(payload)
+        fp = tmp_path / f"shard_{sh_i}.json"
+        s4._atomic_write_json(fp, payload)
+        shard_files.append(str(fp))
+
+    # Merge via CLI mode --merge-shards (shuffled order!)
+    merged_out = tmp_path / "merged.json"
+    s4.main(["--merge-shards", shard_files[2], shard_files[0], shard_files[3], shard_files[1], "--out-json", str(merged_out)])
+    import json
+    merged = json.loads(merged_out.read_text(encoding="utf-8"))
+    assert merged["n_episodes"] == 100
+    assert merged["merged_from_shards"] == 4
+    assert [e["seed"] for e in merged["episodes"]] == all_seeds
+    assert merged["success_final_count"] == sum(1 for i in range(100) if i % 3 == 0)
+    assert merged["success_ever_count"] == 50
+    assert merged["total_sim_steps"] == 30000
+    assert merged["total_render_captures"] == 7500
+    assert math.isclose(merged["max_init_fingerprint_diff"], 5e-7, abs_tol=1e-9)
+    assert math.isclose(merged["wall_sec"], 135.0, abs_tol=1e-6)
+    assert math.isclose(merged["sum_shard_wall_sec"], 510.0, abs_tol=1e-6)
+
+    # Negative merge guards: missing shard, duplicate shard, provenance mismatch, duplicate seed
+    with pytest.raises(ValueError):
+        s4.merge_eval_shards(shard_payloads[:3])
+    with pytest.raises(ValueError):
+        s4.merge_eval_shards([shard_payloads[0], shard_payloads[0], shard_payloads[2], shard_payloads[3]])
+    bad_prov = dict(shard_payloads[3], sampler="fps")
+    with pytest.raises(ValueError):
+        s4.merge_eval_shards(shard_payloads[:3] + [bad_prov])
+    bad_dup_seed = dict(shard_payloads[3], episodes=[dict(shard_payloads[0]["episodes"][0])] + shard_payloads[3]["episodes"][1:])
+    with pytest.raises(ValueError):
+        s4.merge_eval_shards(shard_payloads[:3] + [bad_dup_seed])
+
+
 # ---------------------------------------------------------------------------
 # Cross-module AST symbol, call-signature, and CLI-flag regression test
 # ---------------------------------------------------------------------------
@@ -520,6 +621,7 @@ def test_cross_module_symbols_kwargs_and_cli_flags():
     import ast
     import inspect
     import re
+    import g4_sm120_preflight as preflight
     import step2b_g4_smoke_and_diag as s2b
 
     mods = {"envs_ms": envs_ms, "samplers_ms": samplers_ms}
@@ -559,6 +661,7 @@ def test_cross_module_symbols_kwargs_and_cli_flags():
         "step2b_g4_smoke_and_diag.py": s2b.parse_args,
         "step3_train_dp3_g2b.py": s3.parse_args,
         "step4_eval_dp3_g2b.py": s4.parse_args,
+        "g4_sm120_preflight.py": preflight.parse_args,
     }
     defined_flags = {
         name: set(re.findall(r'"(--[a-z0-9-]+)"', inspect.getsource(fn)))

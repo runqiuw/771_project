@@ -68,15 +68,20 @@ PEG_CLEARANCE_ENV_IDS = {
 
 MASK_VERSION = "v2_equal_vol_oracle_gt"
 
+# Frozen Gate G2-b default (P1-1): z_min=+0.003 m removes 100% of empty tabletop
+# (60.4% -> 0.0%, 2.5x smaller cloud) with 0 critical points lost (493.0 identical)
+# while keeping FPS@1024 strongly unsaturated (crit=24.0, cov@2mm=16.36% vs LoD 100%).
+DEFAULT_Z_MIN: float = 0.003
+
 DEFAULT_PEG_CROP_BOUNDS: Tuple[Tuple[float, float, float], Tuple[float, float, float]] = (
-    (-0.35, -0.45, -0.005),
+    (-0.35, -0.45, DEFAULT_Z_MIN),
     (0.35, 0.55, 0.45),
 )
 
 DEFAULT_CAMERAS: Tuple[str, ...] = ("base_camera", "hand_camera")
 
 
-def make_crop_bounds(z_min: float = -0.005) -> Tuple[Tuple[float, float, float], Tuple[float, float, float]]:
+def make_crop_bounds(z_min: float = DEFAULT_Z_MIN) -> Tuple[Tuple[float, float, float], Tuple[float, float, float]]:
     return ((-0.35, -0.45, float(z_min)), (0.35, 0.55, 0.45))
 
 

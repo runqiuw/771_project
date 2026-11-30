@@ -7,7 +7,7 @@
 - **修复进度（2026-11-30 已在 Colab NVIDIA L4 完成全部 5 项联合冒烟实机验证，见 `g2a_results/g4_joint_smoke_report.json`）**：
   - 注：本次排队时 Colab **G4 与 A100 均无余量（`AssignFailure [4]`）**，故在 **NVIDIA L4（23 GB，`torch=2.11.0+cu128`，`mani-skill==3.0.1`，`sapien==3.0.3`，`fpsample==0.3.3`，`DP3@47385d9`）** 上跑完整个联合冒烟套件并立即断连；除 `P1-9` 的 G4 `sm_120` 硬件兼容性外，其余所有实机验收项均已取得完整定量报告。
   - **冒烟抓出并已热修的 3 个真机问题**：① ManiSkill 3.0.1 GPU 后端名应为 `physx_cuda`（非 `physx_gpu`）；② SAPIEN 3 禁止同进程先 CPU 后 GPU PhysX，已改为子进程隔离；③ `compute_normalizer_npz_sha256` 误扫 `meta_z_min`，已过滤 `meta_` 前缀并补回归单测。
-  - **2 项待拍板正式 G2-b 参数**：① **主评测锁定 `physx_cpu` + GPU 渲染**（实测 `physx_cuda` 仅 4/50 成功，46/46 失败均在 2 mm 孔口因 2.5 mm 中位漂移卡边）；② **正式裁剪推荐锁定 `z_min = +0.003 m`**（桌面占比 `60.4% -> 0.0%`，原始点数 `429k -> 171k` 降 2.5×，关键点 `493.0` 零损失，且 `FPS@1024` 仍未饱和 `crit=24.0, cov@2mm=16.36%` vs `LoD 100.0%`）。
+  - **2 项正式 G2-b 参数已拍板并锁进代码默认配置（2026-11-30）**：① **主评测锁定 `physx_cpu` + GPU 渲染**（`step4_eval_dp3_g2b.py` 默认已改为 `--sim-backend physx_cpu --num-envs 1`，并补齐 `--shard-idx / --num-shards / --merge-shards` 与 `run_step4_sharded.sh` 多进程并行分片评测）；② **工作空间裁剪锁定 `z_min = +0.003 m`**（`envs_ms.DEFAULT_Z_MIN = 0.003`、`step2` / `step3` / `step4` / `run_step2_colab.sh` 全部默认 `+0.003`）；③ **已新增 1 分钟 G4 (`sm_120`) CUDA/Vulkan/DP3 预检 `g4_sm120_preflight.py` 与 `run_g2b_colab.sh` 入口**，下次连上真实 G4 先过预检即直通 500 集 Gate G2-b。
 
 ---
 

@@ -52,6 +52,7 @@ _THIS_DIR = Path(__file__).resolve().parent
 if str(_THIS_DIR) not in sys.path:
     sys.path.insert(0, str(_THIS_DIR))
 
+import envs_ms  # noqa: E402
 import samplers_ms  # noqa: E402
 
 
@@ -330,10 +331,11 @@ def verify_dataset_artifacts(
         if manifest is not None and "resolution" in manifest
         else meta_attrs.get("resolution", [512, 512])
     )
+    eff_z_min = float(meta_attrs.get("z_min", envs_ms.DEFAULT_Z_MIN))
     crop_bounds = (
         manifest.get("crop_bounds")
         if manifest is not None and "crop_bounds" in manifest
-        else [[-0.35, -0.45, float(meta_attrs.get("z_min", -0.005))], [0.35, 0.30, 0.55]]
+        else [list(b) for b in envs_ms.make_crop_bounds(z_min=eff_z_min)]
     )
 
     return {
@@ -345,7 +347,7 @@ def verify_dataset_artifacts(
         "sampler": str(meta_attrs.get("sampler", expected_sampler)),
         "n_points": int(meta_attrs.get("n_points", 1024)),
         "lod_frac": float(meta_attrs.get("lod_frac", 0.5)),
-        "z_min": float(meta_attrs.get("z_min", -0.005)),
+        "z_min": eff_z_min,
         "resolution": [int(resolution[0]), int(resolution[1])],
         "crop_bounds": crop_bounds,
         "cameras": list(manifest.get("cameras", ["base_camera", "hand_camera"])) if manifest else ["base_camera", "hand_camera"],

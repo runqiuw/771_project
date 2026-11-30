@@ -377,7 +377,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--mode", type=str, default="pilot", choices=["pilot", "production"])
     p.add_argument("--width", type=int, default=512)
     p.add_argument("--height", type=int, default=512)
-    p.add_argument("--z-min", type=float, default=-0.005, help="Workspace crop z_min in meters (P1-1)")
+    p.add_argument(
+        "--z-min",
+        type=float,
+        default=envs_ms.DEFAULT_Z_MIN,
+        help="Workspace crop z_min in meters (frozen Gate G2-b default +0.003 removes 100%% tabletop, P1-1)",
+    )
     p.add_argument("--n-points", type=int, default=1024)
     p.add_argument("--lod-frac", type=float, default=0.5)
     p.add_argument("--methods", type=str, default="fps,uniform,lod,lod_ctrl")

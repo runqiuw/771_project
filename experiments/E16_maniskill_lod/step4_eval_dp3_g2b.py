@@ -25,12 +25,18 @@ Usage:
       --freeze-init-manifest /content/drive/MyDrive/771_plan23/g2b/heldout_2mm_100.h5 \
       --env-id PegInsertionSide2mm-v1 --start-seed 100000 --num-episodes 100
 
-  # 2. Evaluate checkpoint on frozen manifest:
+  # 2. Evaluate checkpoint on frozen manifest (default physx_cpu + GPU render; optionally sharded):
   python experiments/E16_maniskill_lod/step4_eval_dp3_g2b.py \
       --dp3-repo /content/3D-Diffusion-Policy \
       --ckpt /content/runs/dp3_2mm_lod_s42/ckpt_final.pt \
-      --init-manifest /content/drive/MyDrive/771_plan23/g2b/heldout_2mm_100.h5 \
-      --num-envs 16 \
+      --init-manifest /content/drive/MyDrive/771_plan23/g2a/g4_smoke_report/heldout_PegInsertionSide2mm_100.h5 \
+      --shard-idx 0 --num-shards 4 \
+      --out-json /content/runs/eval_2mm_lod_s42_shard0.json
+
+  # 2b. Merge parallel shard JSONs into one canonical eval JSON:
+  python experiments/E16_maniskill_lod/step4_eval_dp3_g2b.py \
+      --merge-shards eval_2mm_lod_s42_shard0.json eval_2mm_lod_s42_shard1.json \
+                     eval_2mm_lod_s42_shard2.json eval_2mm_lod_s42_shard3.json \
       --out-json /content/drive/MyDrive/771_plan23/g2b/eval_2mm_lod_s42.json
 
   # 3. Paired statistical comparison (A=LoD vs B=FPS):
@@ -197,7 +203,7 @@ def resolve_and_verify_eval_config(
     ckpt_res = ckpt_cfg.get("resolution", [512, 512])
     ckpt_width = int(ckpt_res[0])
     ckpt_height = int(ckpt_res[1])
-    ckpt_z_min = float(ckpt_cfg.get("z_min", -0.005))
+    ckpt_z_min = float(ckpt_cfg.get("z_min", envs_ms.DEFAULT_Z_MIN))
 
     mismatches: List[str] = []
     if env_id is not None and str(env_id) != ckpt_env_id:
@@ -278,6 +284,158 @@ def verify_policy_normalizer_loaded(policy) -> Dict[str, List[int]]:
     return shapes
 
 
+def select_shard_items(
+    items: Sequence[Any],
+    shard_idx: int,
+    num_shards: int,
+) -> Tuple[List[int], List[Any]]:
+    """Deterministically select strided shard slice (uniform difficulty/runtime across workers)."""
+    if int(num_shards) < 1:
+        raise ValueError(f"num_shards must be >= 1, got {num_shards}")
+    if not (0 <= int(shard_idx) < int(num_shards)):
+        raise ValueError(f"shard_idx must be in [0, {num_shards}), got {shard_idx}")
+    indices = [i for i in range(len(items)) if (i % int(num_shards)) == int(shard_idx)]
+    return indices, [items[i] for i in indices]
+
+
+def aggregate_episode_metrics(ep_records: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Compute canonical aggregate rates and Wilson 95% CIs from episode records."""
+    n_eval = len(ep_records)
+    k_final = sum(1 for r in ep_records if r["success_final"])
+    k_ever = sum(1 for r in ep_records if r["success_ever"])
+    k_grasp = sum(1 for r in ep_records if r["ever_grasped"])
+    k_near = sum(1 for r in ep_records if r["ever_near_hole"])
+    k_strict = sum(1 for r in ep_records if r["ever_aligned_strict"])
+    fin_lo, fin_hi = wilson_ci_95(k_final, n_eval)
+    ev_lo, ev_hi = wilson_ci_95(k_ever, n_eval)
+    return {
+        "n_episodes": n_eval,
+        "success_final_count": k_final,
+        "success_final_rate": round(k_final / max(1, n_eval), 4),
+        "success_final_wilson95": [round(fin_lo, 4), round(fin_hi, 4)],
+        "success_ever_count": k_ever,
+        "success_ever_rate": round(k_ever / max(1, n_eval), 4),
+        "success_ever_wilson95": [round(ev_lo, 4), round(ev_hi, 4)],
+        "grasp_rate": round(k_grasp / max(1, n_eval), 4),
+        "near_hole_rate": round(k_near / max(1, n_eval), 4),
+        "align_strict_rate": round(k_strict / max(1, n_eval), 4),
+    }
+
+
+_SHARD_INVARIANT_KEYS: Tuple[str, ...] = (
+    "primary_endpoint",
+    "ckpt",
+    "ckpt_weights_key",
+    "ckpt_global_step",
+    "ckpt_normalizer_sha256",
+    "ckpt_dp3_git_commit",
+    "env_id",
+    "sampler",
+    "n_points",
+    "lod_frac",
+    "z_min",
+    "crop_bounds",
+    "mask_version",
+    "is_cross_eval",
+    "cross_eval_overrides",
+    "init_manifest",
+    "sim_backend",
+    "max_steps",
+    "total_requested_episodes",
+)
+
+
+def merge_eval_shards(shard_payloads: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """Verify and merge disjoint parallel eval shard payloads into one canonical result."""
+    if not shard_payloads:
+        raise ValueError("Cannot merge empty shard list.")
+    ref = shard_payloads[0]
+    expected_num_shards = int(ref.get("num_shards", 1))
+    if expected_num_shards < 1:
+        raise ValueError(f"Invalid num_shards={expected_num_shards} in shard 0")
+    if len(shard_payloads) != expected_num_shards:
+        raise ValueError(
+            f"Expected {expected_num_shards} shard files to merge, received {len(shard_payloads)}"
+        )
+
+    seen_shard_indices: set[int] = set()
+    for pos, sh in enumerate(shard_payloads):
+        sh_n = int(sh.get("num_shards", -1))
+        sh_i = int(sh.get("shard_idx", -1))
+        if sh_n != expected_num_shards:
+            raise ValueError(f"Shard {pos} num_shards={sh_n} != expected {expected_num_shards}")
+        if not (0 <= sh_i < expected_num_shards):
+            raise ValueError(f"Shard {pos} invalid shard_idx={sh_i} for num_shards={expected_num_shards}")
+        if sh_i in seen_shard_indices:
+            raise ValueError(f"Duplicate shard_idx={sh_i} in merge inputs")
+        seen_shard_indices.add(sh_i)
+        for key in _SHARD_INVARIANT_KEYS:
+            if sh.get(key) != ref.get(key):
+                raise ValueError(
+                    f"Shard provenance mismatch on {key!r}: shard[{sh_i}]={sh.get(key)!r} != ref={ref.get(key)!r}"
+                )
+
+    if seen_shard_indices != set(range(expected_num_shards)):
+        missing = sorted(set(range(expected_num_shards)) - seen_shard_indices)
+        raise ValueError(f"Missing shard indices: {missing}")
+
+    merged_eps: List[Dict[str, Any]] = []
+    seen_seeds: set[int] = set()
+    for sh in shard_payloads:
+        for ep in sh.get("episodes", []):
+            s = int(ep["seed"])
+            if s in seen_seeds:
+                raise ValueError(f"Duplicate episode seed={s} across merged shards")
+            seen_seeds.add(s)
+            merged_eps.append(ep)
+
+    expected_total = ref.get("total_requested_episodes")
+    if expected_total is not None and len(merged_eps) != int(expected_total):
+        raise ValueError(
+            f"Merged episode count {len(merged_eps)} != total_requested_episodes={expected_total}"
+        )
+
+    merged_eps.sort(key=lambda e: (int(e.get("global_index", e["seed"])), int(e["seed"])))
+    agg = aggregate_episode_metrics(merged_eps)
+
+    merged: Dict[str, Any] = {
+        "primary_endpoint": ref["primary_endpoint"],
+        "ckpt": ref["ckpt"],
+        "ckpt_weights_key": ref["ckpt_weights_key"],
+        "ckpt_global_step": ref["ckpt_global_step"],
+        "ckpt_normalizer_sha256": ref["ckpt_normalizer_sha256"],
+        "ckpt_dp3_git_commit": ref["ckpt_dp3_git_commit"],
+        "env_id": ref["env_id"],
+        "sampler": ref["sampler"],
+        "n_points": ref["n_points"],
+        "lod_frac": ref["lod_frac"],
+        "z_min": ref["z_min"],
+        "crop_bounds": ref["crop_bounds"],
+        "mask_version": ref["mask_version"],
+        "is_cross_eval": ref["is_cross_eval"],
+        "cross_eval_overrides": ref["cross_eval_overrides"],
+        "init_manifest": ref["init_manifest"],
+        "max_init_fingerprint_diff": round(
+            max(float(sh.get("max_init_fingerprint_diff", 0.0)) for sh in shard_payloads), 7
+        ),
+        "diffusion_rng_mode": ref.get("diffusion_rng_mode", "fork_rng_per_batch_decision_step"),
+        "sim_backend": ref["sim_backend"],
+        "num_envs": ref["num_envs"],
+        "max_steps": ref["max_steps"],
+        "shard_idx": None,
+        "num_shards": 1,
+        "merged_from_shards": expected_num_shards,
+        "total_requested_episodes": len(merged_eps),
+        **agg,
+        "total_sim_steps": int(sum(int(sh.get("total_sim_steps", 0)) for sh in shard_payloads)),
+        "total_render_captures": int(sum(int(sh.get("total_render_captures", 0)) for sh in shard_payloads)),
+        "wall_sec": round(max(float(sh.get("wall_sec", 0.0)) for sh in shard_payloads), 2),
+        "sum_shard_wall_sec": round(sum(float(sh.get("wall_sec", 0.0)) for sh in shard_payloads), 2),
+        "episodes": merged_eps,
+    }
+    return merged
+
+
 def _atomic_write_json(path: Path, payload: Dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.parent / f".{path.name}.tmp.{os.getpid()}"
@@ -290,6 +448,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Gate G2-b Step 4: Paired closed-loop DP3 evaluation")
     # Utility modes
     p.add_argument("--freeze-init-manifest", type=str, default=None, help="Freeze held-out initial states to H5 and exit")
+    p.add_argument("--merge-shards", nargs="+", default=None, help="Merge parallel shard eval JSONs into --out-json and exit")
     p.add_argument("--compare-a", type=str, default=None, help="Eval JSON A (e.g. LoD) for paired statistical comparison")
     p.add_argument("--compare-b", type=str, default=None, help="Eval JSON B (e.g. FPS) for paired statistical comparison")
 
@@ -307,8 +466,10 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--allow-cross-eval", action="store_true", help="Explicitly allow evaluating ckpt under different env/sampler/crop")
     p.add_argument("--num-episodes", type=int, default=100)
     p.add_argument("--start-seed", type=int, default=DEFAULT_HELD_OUT_START_SEED, help="Held-out seed start (default 100000)")
-    p.add_argument("--num-envs", type=int, default=16, help="Vectorized GPU envs per batch")
-    p.add_argument("--sim-backend", type=str, default="physx_cuda", choices=["physx_cuda", "physx_cpu", "gpu", "cpu"])
+    p.add_argument("--shard-idx", type=int, default=0, help="0-based shard index for parallel physx_cpu evaluation")
+    p.add_argument("--num-shards", type=int, default=1, help="Total number of parallel evaluation shards (1 = unsharded)")
+    p.add_argument("--num-envs", type=int, default=1, help="Envs per batch (forced to 1 on physx_cpu; >1 for physx_cuda debugging)")
+    p.add_argument("--sim-backend", type=str, default="physx_cpu", choices=["physx_cpu", "physx_cuda", "cpu", "gpu"])
     p.add_argument("--max-steps", type=int, default=300)
     p.add_argument("--use-non-ema", action="store_true", help="Evaluate raw weights instead of EMA weights")
     p.add_argument("--pilot-mode", action="store_true", help="Allow pilot-only options like --early-stop-zero")
@@ -358,13 +519,42 @@ def main(argv: Optional[List[str]] = None) -> None:
         )
         return
 
+    # Mode B2: Merge parallel shard eval JSONs into a single canonical eval JSON
+    if args.merge_shards:
+        if not args.out_json:
+            raise ValueError("--merge-shards requires --out-json")
+        shard_payloads = []
+        for sp in args.merge_shards:
+            with open(sp, "r", encoding="utf-8") as sf:
+                shard_payloads.append(json.load(sf))
+        merged = merge_eval_shards(shard_payloads)
+        out_path = Path(args.out_json)
+        _atomic_write_json(out_path, merged)
+        fin_lo, fin_hi = merged["success_final_wilson95"]
+        print("\n=== Merged Eval Summary ===", flush=True)
+        print(
+            f"Shards={merged['merged_from_shards']} | Env={merged['env_id']} | Sampler={merged['sampler']} | "
+            f"PRIMARY Final@{merged['max_steps']}={merged['success_final_count']}/{merged['n_episodes']} "
+            f"= {merged['success_final_rate']:.1%} (95% CI [{fin_lo:.1%}, {fin_hi:.1%}]) | "
+            f"Ever={merged['success_ever_count']}/{merged['n_episodes']} ({merged['success_ever_rate']:.1%}) | "
+            f"renders={merged['total_render_captures']}/{merged['total_sim_steps']} steps | "
+            f"wall={merged['wall_sec']:.1f}s (sum={merged['sum_shard_wall_sec']:.1f}s)",
+            flush=True,
+        )
+        print(f"Saved: {out_path}", flush=True)
+        return
+
     # Mode C: Standard closed-loop DP3 evaluation
     if not args.dp3_repo or not args.ckpt or not args.out_json:
         raise ValueError("Evaluation requires --dp3-repo, --ckpt, and --out-json")
     if args.early_stop_zero > 0 and not args.pilot_mode:
         raise ValueError("--early-stop-zero is restricted to --pilot-mode (P2-3); remove it for formal evaluation.")
+    if args.early_stop_zero > 0 and args.num_shards > 1:
+        raise ValueError("--early-stop-zero cannot be combined with --num-shards > 1.")
     if args.num_episodes < 1 or args.max_steps < 1 or args.num_envs < 1:
         raise ValueError("num_episodes, max_steps, and num_envs must be positive integers.")
+    if args.num_shards < 1 or not (0 <= args.shard_idx < args.num_shards):
+        raise ValueError(f"Invalid shard arguments: shard_idx={args.shard_idx}, num_shards={args.num_shards}")
 
     import gymnasium as gym
 
@@ -427,27 +617,36 @@ def main(argv: Optional[List[str]] = None) -> None:
     else:
         all_seeds = [args.start_seed + i for i in range(args.num_episodes)]
 
-    # P1-5: Verify eval seeds are strictly disjoint from training & validation seeds
+    # P1-5: Verify FULL requested eval seeds are strictly disjoint from training & validation seeds
     assert_disjoint_eval_seeds(
         all_seeds,
         ckpt_cfg.get("train_seeds", []),
         ckpt_cfg.get("val_seeds", []),
     )
 
+    total_requested = len(all_seeds)
+    if args.num_shards > total_requested:
+        raise ValueError(f"num_shards={args.num_shards} exceeds total requested episodes={total_requested}")
+    shard_global_indices, shard_seeds = select_shard_items(all_seeds, args.shard_idx, args.num_shards)
+    shard_manifest_entries: Optional[List[Dict[str, Any]]] = (
+        [manifest_entries[i] for i in shard_global_indices] if manifest_entries is not None else None
+    )
+
     is_cpu_sim = args.sim_backend in ("physx_cpu", "cpu")
-    batch_envs = 1 if is_cpu_sim else min(args.num_envs, len(all_seeds))
-    if batch_envs > 1 and manifest_entries is None and not args.allow_unpaired_batch_rng:
+    batch_envs = 1 if is_cpu_sim else min(args.num_envs, len(shard_seeds))
+    if batch_envs > 1 and shard_manifest_entries is None and not args.allow_unpaired_batch_rng:
         raise ValueError(
             f"Refusing to run num_envs={batch_envs} > 1 without --init-manifest (P0-2: PegInsertionSide "
             f"has batch-coupled pose/qpos RNG). Freeze a manifest first with --freeze-init-manifest, "
             f"or use --num-envs 1, or pass --allow-unpaired-batch-rng for debugging only."
         )
 
+    shard_banner = f" | shard={args.shard_idx}/{args.num_shards}" if args.num_shards > 1 else ""
     print(
-        f"=== DP3 Closed-Loop Eval (Strict Final @ step {args.max_steps}) ===\n"
+        f"=== DP3 Closed-Loop Eval (Strict Final @ step {args.max_steps}{shard_banner}) ===\n"
         f"ckpt={args.ckpt} ({sd_key}) | norm_keys={norm_shapes}\n"
         f"env={env_id} | sampler={sampler} | N={n_points} | lod_frac={lod_frac} | z_min={ecfg['z_min']}\n"
-        f"episodes={len(all_seeds)} (seeds {all_seeds[0]}..{all_seeds[-1]}) | "
+        f"episodes={len(shard_seeds)}/{total_requested} (seeds {shard_seeds[0]}..{shard_seeds[-1]}) | "
         f"init_manifest={args.init_manifest or 'NONE(B=1_exact)'}\n"
         f"sim_backend={args.sim_backend} | num_envs={batch_envs} | "
         f"obs_capture=last_{n_obs_steps}_of_{n_action_steps}",
@@ -476,13 +675,14 @@ def main(argv: Optional[List[str]] = None) -> None:
     max_fp_diff = 0.0
 
     try:
-        for b_start in range(0, len(all_seeds), batch_envs):
-            batch_seeds = all_seeds[b_start : b_start + batch_envs]
+        for b_start in range(0, len(shard_seeds), batch_envs):
+            batch_seeds = shard_seeds[b_start : b_start + batch_envs]
+            batch_global_indices = shard_global_indices[b_start : b_start + batch_envs]
             valid_b = len(batch_seeds)
 
             # P0-2: Exact reset without silent fallback; verify per-slot init fingerprint when manifest given
-            if manifest_entries is not None:
-                batch_entries = manifest_entries[b_start : b_start + valid_b]
+            if shard_manifest_entries is not None:
+                batch_entries = shard_manifest_entries[b_start : b_start + valid_b]
                 if valid_b < batch_envs:
                     padded_entries = list(batch_entries) + [batch_entries[-1]] * (batch_envs - valid_b)
                 else:
@@ -632,6 +832,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                 end_m = final_metrics[i]
                 ep_records.append(
                     {
+                        "global_index": int(batch_global_indices[i]),
                         "seed": int(batch_seeds[i]),
                         "eval_steps": int(step),
                         "success_final": bool(end_m["success"]),
@@ -655,8 +856,9 @@ def main(argv: Optional[List[str]] = None) -> None:
             k_fin = sum(1 for r in ep_records if r["success_final"])
             k_ev = sum(1 for r in ep_records if r["success_ever"])
             k_gr = sum(1 for r in ep_records if r["ever_grasped"])
+            shard_tag = f" s{args.shard_idx}/{args.num_shards}" if args.num_shards > 1 else ""
             print(
-                f"[Eval {sampler}] {n_done}/{len(all_seeds)} | "
+                f"[Eval {sampler}{shard_tag}] {n_done}/{len(shard_seeds)} | "
                 f"final={k_fin}/{n_done} ({k_fin/n_done:.1%}) | "
                 f"ever={k_ev}/{n_done} ({k_ev/n_done:.1%}) | "
                 f"grasp={k_gr}/{n_done} ({k_gr/n_done:.1%}) | "
@@ -669,14 +871,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     finally:
         env.close()
 
-    n_eval = len(ep_records)
-    k_final = sum(1 for r in ep_records if r["success_final"])
-    k_ever = sum(1 for r in ep_records if r["success_ever"])
-    k_grasp = sum(1 for r in ep_records if r["ever_grasped"])
-    k_near = sum(1 for r in ep_records if r["ever_near_hole"])
-    k_strict = sum(1 for r in ep_records if r["ever_aligned_strict"])
-    fin_lo, fin_hi = wilson_ci_95(k_final, n_eval)
-    ev_lo, ev_hi = wilson_ci_95(k_ever, n_eval)
+    agg = aggregate_episode_metrics(ep_records)
+    fin_lo, fin_hi = agg["success_final_wilson95"]
 
     out_payload = {
         "primary_endpoint": f"strict_final_success_at_step_{args.max_steps}",
@@ -700,16 +896,10 @@ def main(argv: Optional[List[str]] = None) -> None:
         "sim_backend": args.sim_backend,
         "num_envs": batch_envs,
         "max_steps": args.max_steps,
-        "n_episodes": n_eval,
-        "success_final_count": k_final,
-        "success_final_rate": round(k_final / max(1, n_eval), 4),
-        "success_final_wilson95": [round(fin_lo, 4), round(fin_hi, 4)],
-        "success_ever_count": k_ever,
-        "success_ever_rate": round(k_ever / max(1, n_eval), 4),
-        "success_ever_wilson95": [round(ev_lo, 4), round(ev_hi, 4)],
-        "grasp_rate": round(k_grasp / max(1, n_eval), 4),
-        "near_hole_rate": round(k_near / max(1, n_eval), 4),
-        "align_strict_rate": round(k_strict / max(1, n_eval), 4),
+        "shard_idx": args.shard_idx,
+        "num_shards": args.num_shards,
+        "total_requested_episodes": total_requested,
+        **agg,
         "total_sim_steps": total_sim_steps,
         "total_render_captures": total_renders,
         "wall_sec": round(time.perf_counter() - t0, 2),
@@ -720,12 +910,12 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     print("\n=== Eval Summary ===", flush=True)
     print(
-        f"Env={env_id} | Sampler={sampler} | "
-        f"PRIMARY Final@{args.max_steps}={k_final}/{n_eval} = {out_payload['success_final_rate']:.1%} "
+        f"Env={env_id} | Sampler={sampler}{shard_banner} | "
+        f"PRIMARY Final@{args.max_steps}={agg['success_final_count']}/{agg['n_episodes']} = {agg['success_final_rate']:.1%} "
         f"(95% CI [{fin_lo:.1%}, {fin_hi:.1%}]) | "
-        f"Ever={k_ever}/{n_eval} ({out_payload['success_ever_rate']:.1%}) | "
-        f"Grasp={out_payload['grasp_rate']:.1%} | NearHole={out_payload['near_hole_rate']:.1%} | "
-        f"StrictAlign={out_payload['align_strict_rate']:.1%} | renders={total_renders}/{total_sim_steps} steps",
+        f"Ever={agg['success_ever_count']}/{agg['n_episodes']} ({agg['success_ever_rate']:.1%}) | "
+        f"Grasp={agg['grasp_rate']:.1%} | NearHole={agg['near_hole_rate']:.1%} | "
+        f"StrictAlign={agg['align_strict_rate']:.1%} | renders={total_renders}/{total_sim_steps} steps",
         flush=True,
     )
     print(f"Saved: {out_path}", flush=True)
