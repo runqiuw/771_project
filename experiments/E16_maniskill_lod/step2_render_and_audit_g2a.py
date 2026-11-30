@@ -1,4 +1,4 @@
-"""Gate G2-a Step 2 (Colab G4 / RTX PRO 6000 GPU):
+"""Gate G2-a Step 2 (Colab GPU: L4 / G4 RTX PRO 6000):
 1. Verify SAPIEN Vulkan + default-shader float32 XYZ sub-mm precision (< 0.5 mm)
    and dual-camera (base_camera + hand_camera) registration residual.
 2. Replay Step 1's converted pd_ee_delta_pose trajectories at 512x512 float32,
@@ -8,26 +8,23 @@
 3. Stream-write sampled zarr stores ({fps, uniform, lod, lod_ctrl}, N=1024) +
    shared pre-sampling normalizer stats, benchmark throughput & disk bytes/frame,
    and extrapolate to 500 / 1000 demos (Gate G2-a Criterion 3).
-   (This exact script also serves as the production streaming zarr builder once
-    G2-a passes, simply by pointing --traj-path at the full 500-1000 traj h5!)
 
-Usage:
-  python experiments/E16_maniskill_lod/step2_render_and_audit_g2a.py \
-      --traj-path /content/drive/MyDrive/771_plan23/g2a/peg2mm_pd_ee_delta_pose.h5 \
-      --out-dir /content/drive/MyDrive/771_plan23/g2a \
-      --zarr-dir /content/zarr_g2a \
-      --max-traj 50
+Uses a pure-CPU ``spawn`` worker pool (never touches CUDA/Vulkan) to run exact
+full-resolution 512^2 sampling across all CPU cores in parallel (~8x faster
+than single-threaded sampling with zero approximation).
 """
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 import json
+import multiprocessing as mp
 import os
 import shutil
 import sys
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import gymnasium as gym
 import h5py
@@ -57,12 +54,63 @@ def _dir_size_bytes(path: Path) -> int:
     return total
 
 
-def verify_float_xyz_precision(env) -> Dict[str, float]:
-    """Check float32 Position precision against analytic peg AABB faces (< 0.5 mm).
+def _sample_frame_worker(task: Tuple[Any, ...]) -> Dict[str, Any]:
+    """Pure-CPU worker (safe under spawn): sample all methods & compute alignment coverage."""
+    (
+        xyz,
+        crit_mask,
+        ctrl_mask,
+        peg_tip_mask,
+        hole_rim_mask,
+        n_points,
+        lod_frac,
+        seed,
+        methods,
+        is_align,
+        return_indices,
+    ) = task
+    t0 = time.perf_counter()
+    sampled = samplers_ms.sample_all_methods(
+        xyz,
+        critical_mask=crit_mask,
+        control_mask=ctrl_mask,
+        n_budget=n_points,
+        lod_frac=lod_frac,
+        seed=seed,
+        methods=methods,
+    )
+    pcs = {m: xyz[sampled[m]].astype(np.float32, copy=False) for m in methods}
+    t_samp = time.perf_counter() - t0
 
-    Also compares against standard int16 millimeter quantization to verify the
-    default shader path genuinely preserves sub-millimeter precision.
-    """
+    align_rec = None
+    if is_align:
+        align_rec = {
+            "raw_total": float(len(xyz)),
+            "raw_crit": float(crit_mask.sum()),
+            "raw_peg_tip": float(peg_tip_mask.sum()),
+            "raw_hole_rim": float(hole_rim_mask.sum()),
+            "raw_ctrl": float(ctrl_mask.sum()),
+        }
+        for m in methods:
+            idx = sampled[m]
+            cov = samplers_ms.critical_coverage(xyz, idx, crit_mask, taus_m=(0.002, 0.005))
+            uniq = np.unique(idx)
+            align_rec[f"{m}_crit_pts"] = cov["n_crit_sampled"]
+            align_rec[f"{m}_peg_tip_pts"] = float(peg_tip_mask[uniq].sum())
+            align_rec[f"{m}_hole_rim_pts"] = float(hole_rim_mask[uniq].sum())
+            align_rec[f"{m}_cov_2mm"] = cov["cov_2mm"]
+            align_rec[f"{m}_cov_5mm"] = cov["cov_5mm"]
+
+    return {
+        "pcs": pcs,
+        "sampled_idx": sampled if return_indices else None,
+        "align_rec": align_rec,
+        "sample_sec": t_samp,
+    }
+
+
+def verify_float_xyz_precision(env) -> Dict[str, float]:
+    """Check float32 Position precision against analytic peg AABB faces (< 0.5 mm)."""
     env.reset(seed=0)
     pc = envs_ms.extract_float_pointclouds_batched(
         env,
@@ -76,7 +124,7 @@ def verify_float_xyz_precision(env) -> Dict[str, float]:
     peg_id, box_id = envs_ms.get_peg_actor_ids(env, env_idx=0)
 
     base_env = env.unwrapped
-    half_sizes = _to_np(base_env.peg_half_sizes)[0].astype(np.float32)  # (L, R, R)
+    half_sizes = _to_np(base_env.peg_half_sizes)[0].astype(np.float32)
     R_peg, t_peg = envs_ms._pose_to_rt(base_env.peg.pose, env_idx=0)
 
     peg_mask = seg == peg_id
@@ -84,15 +132,12 @@ def verify_float_xyz_precision(env) -> Dict[str, float]:
         return {"ok": False, "reason": "No peg points rendered on seed=0"}
 
     p_loc = envs_ms._world_to_local(xyz[peg_mask], R_peg, t_peg)
-    # Distance from each rendered peg point to the nearest analytic box face of [-L,L]x[-R,R]x[-R,R]
-    # Inside/on surface: min(| |x|-L |, | |y|-R |, | |z|-R |) plus any outside excess
     abs_p = np.abs(p_loc)
     outside = np.maximum(abs_p - half_sizes[None, :], 0.0)
     out_dist = np.linalg.norm(outside, axis=1)
     face_gap = np.min(np.abs(abs_p - half_sizes[None, :]), axis=1)
     surf_err = np.where(out_dist > 0, out_dist, face_gap)
 
-    # Compare with simulated int16 mm quantization on the same points
     xyz_q = np.round(xyz[peg_mask] * 1000.0) / 1000.0
     p_loc_q = envs_ms._world_to_local(xyz_q, R_peg, t_peg)
     abs_pq = np.abs(p_loc_q)
@@ -100,7 +145,6 @@ def verify_float_xyz_precision(env) -> Dict[str, float]:
     fg_q = np.min(np.abs(abs_pq - half_sizes[None, :]), axis=1)
     surf_err_q = np.where(out_q > 0, out_q, fg_q)
 
-    # Check dual-camera registration residual on top face of peg (+z face: z_loc == +R)
     cam_peg = cam_id[peg_mask]
     top_face = np.abs(p_loc[:, 2] - half_sizes[2]) < 0.002
     z_base = p_loc[top_face & (cam_peg == 0), 2]
@@ -131,7 +175,8 @@ def verify_float_xyz_precision(env) -> Dict[str, float]:
 def _save_diagnostic_plot(
     out_png: Path,
     xyz: np.ndarray,
-    masks: Dict[str, np.ndarray],
+    crit: np.ndarray,
+    ctrl: np.ndarray,
     sampled: Dict[str, np.ndarray],
     title: str,
 ) -> None:
@@ -143,8 +188,6 @@ def _save_diagnostic_plot(
     except Exception:
         return
 
-    crit = masks["critical"]
-    ctrl = masks["control"]
     fig, axes = plt.subplots(1, 4, figsize=(18, 4.4), dpi=140)
     for ax, name in zip(axes, ["fps", "uniform", "lod", "lod_ctrl"]):
         idx = sampled[name]
@@ -170,10 +213,7 @@ def _save_diagnostic_plot(
 
 
 class StreamingZarrDataset:
-    """Append-only zarr store in official DP3 ReplayBuffer layout:
-      root/data/{point_cloud [T, N, 3], state [T, D_s], action [T, D_a]}
-      root/meta/episode_ends [E]
-    """
+    """Append-only zarr store in official DP3 ReplayBuffer layout."""
 
     def __init__(self, path: Path, n_points: int, state_dim: int, action_dim: int) -> None:
         if path.exists():
@@ -223,16 +263,18 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Gate G2-a Step 2: 512^2 float render audit + streaming zarr")
     p.add_argument("--traj-path", type=str, required=True, help="Step 1 converted pd_ee_delta_pose .h5")
     p.add_argument("--out-dir", type=str, required=True, help="Directory for reports & diagnostic plots")
-    p.add_argument("--zarr-dir", type=str, default=None, help="Directory for streaming zarr stores (defaults to out-dir/zarr)")
+    p.add_argument("--zarr-dir", type=str, default=None, help="Directory for streaming zarr stores")
     p.add_argument("--env-id", type=str, default=None, help="Override env_id (default read from h5 attrs)")
     p.add_argument("--width", type=int, default=512)
     p.add_argument("--height", type=int, default=512)
     p.add_argument("--n-points", type=int, default=1024)
     p.add_argument("--lod-frac", type=float, default=0.5)
     p.add_argument("--methods", type=str, default="fps,uniform,lod,lod_ctrl")
-    p.add_argument("--max-traj", type=int, default=None, help="Cap trajectories for fast G2-a pilot")
-    p.add_argument("--no-write-zarr", action="store_true", help="Skip writing zarr files (audit only)")
-    p.add_argument("--diag-plots", type=int, default=3, help="Number of alignment-frame PNGs to save")
+    p.add_argument("--max-traj", type=int, default=None)
+    p.add_argument("--sample-workers", type=int, default=0, help="CPU spawn workers for sampling (0=auto)")
+    p.add_argument("--sample-batch", type=int, default=16, help="Frames buffered per parallel sampling batch")
+    p.add_argument("--no-write-zarr", action="store_true")
+    p.add_argument("--diag-plots", type=int, default=3)
     return p.parse_args(argv)
 
 
@@ -249,6 +291,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         if m not in samplers_ms.SAMPLER_NAMES:
             raise ValueError(f"Unknown method {m!r}")
 
+    n_workers = args.sample_workers if args.sample_workers > 0 else max(1, min(10, (os.cpu_count() or 2) - 2))
+
     with h5py.File(args.traj_path, "r") as hf:
         env_id = args.env_id or str(hf.attrs.get("env_id", "PegInsertionSide2mm-v1"))
         traj_keys = sorted(hf.keys(), key=lambda s: int(s.split("_")[1]))
@@ -260,11 +304,16 @@ def main(argv: Optional[List[str]] = None) -> None:
         f"traj_path={args.traj_path}\n"
         f"env_id={env_id}, n_traj={len(traj_keys)}, res={args.width}x{args.height}, "
         f"N={args.n_points}, lod_frac={args.lod_frac}, methods={methods}, "
-        f"fpsample={samplers_ms._HAS_FPSAMPLE}",
+        f"fpsample={samplers_ms._HAS_FPSAMPLE}, sample_workers={n_workers}",
         flush=True,
     )
 
-    # Use physx_cpu (100% deterministic match to Step 1 actions) + GPU Vulkan rendering!
+    # Start pure-CPU spawn worker pool BEFORE initializing CUDA/Vulkan
+    executor: Optional[ProcessPoolExecutor] = None
+    if n_workers > 1:
+        ctx = mp.get_context("spawn")
+        executor = ProcessPoolExecutor(max_workers=n_workers, mp_context=ctx)
+
     env = gym.make(
         env_id,
         obs_mode="none",
@@ -284,11 +333,9 @@ def main(argv: Optional[List[str]] = None) -> None:
         flush=True,
     )
 
-    # 1. Sub-mm float32 XYZ precision check
     prec_report = verify_float_xyz_precision(env)
     print(f"Float32 precision check: {json.dumps(prec_report)}", flush=True)
 
-    # Prepare streaming zarr writers + shared pre-sampling normalizer
     writers: Dict[str, StreamingZarrDataset] = {}
     if not args.no_write_zarr:
         for m in methods:
@@ -300,7 +347,6 @@ def main(argv: Optional[List[str]] = None) -> None:
             )
     norm_acc = samplers_ms.RunningMinMaxNormalizer()
 
-    # Audit accumulators
     align_stats: Dict[str, List[float]] = {
         "raw_total": [],
         "raw_crit": [],
@@ -315,132 +361,166 @@ def main(argv: Optional[List[str]] = None) -> None:
         align_stats[f"{m}_cov_2mm"] = []
         align_stats[f"{m}_cov_5mm"] = []
 
-    all_frame_raw_crit: List[int] = []
     replay_successes = 0
     total_frames = 0
     t_render_sec = 0.0
-    t_sample_sec = 0.0
+    t_sample_wall_sec = 0.0
     t_zarr_sec = 0.0
     diag_saved = 0
     t_wall0 = time.perf_counter()
 
-    with h5py.File(args.traj_path, "r") as hf:
-        for ep_idx, tkey in enumerate(traj_keys):
-            grp = hf[tkey]
-            seed = int(grp.attrs["seed"])
-            actions = grp["actions"][:].astype(np.float32)
-            init_state = load_nested_dict_h5(grp["init_state"])
+    def _flush_sample_batch(
+        pending_tasks: List[Tuple[Any, ...]],
+        pending_diag: List[Optional[Tuple[int, int, int, float, float]]],
+        ep_pcs: Dict[str, List[np.ndarray]],
+    ) -> None:
+        nonlocal t_sample_wall_sec, diag_saved
+        if not pending_tasks:
+            return
+        ts0 = time.perf_counter()
+        if executor is not None:
+            results = list(executor.map(_sample_frame_worker, pending_tasks))
+        else:
+            results = [_sample_frame_worker(t) for t in pending_tasks]
+        t_sample_wall_sec += time.perf_counter() - ts0
 
-            env.reset(seed=seed)
-            env.unwrapped.set_state_dict(init_state)
-
-            ep_pcs: Dict[str, List[np.ndarray]] = {m: [] for m in methods}
-            ep_states: List[np.ndarray] = []
-            ep_actions: List[np.ndarray] = []
-            ep_diag_done = False
-
-            for step_i, act in enumerate(actions):
-                st_vec = envs_ms.extract_agent_pos(env)[0].copy()
-                stage = envs_ms.compute_peg_stage_metrics(env, env_idx=0)
-
-                tr0 = time.perf_counter()
-                pc = envs_ms.extract_float_pointclouds_batched(
-                    env,
-                    camera_names=envs_ms.DEFAULT_CAMERAS,
-                    crop_bounds=envs_ms.DEFAULT_PEG_CROP_BOUNDS,
-                    need_rgb=False,
-                )[0]
-                t_render_sec += time.perf_counter() - tr0
-
-                xyz = pc["xyz"]
-                seg = pc["seg"]
-                masks = envs_ms.compute_peg_part_masks(env, xyz, seg, env_idx=0)
-
-                # Update shared pre-sampling normalizer on the SAME cropped candidate pool
-                norm_acc.update("point_cloud", xyz)
-                norm_acc.update("agent_pos", st_vec[None, :])
-                norm_acc.update("action", act[None, :])
-
-                ts0 = time.perf_counter()
-                sampled = samplers_ms.sample_all_methods(
-                    xyz,
-                    critical_mask=masks["critical"],
-                    control_mask=masks["control"],
-                    n_budget=args.n_points,
-                    lod_frac=args.lod_frac,
-                    seed=seed * 1000 + step_i,
-                    methods=methods,
+        for task, diag_info, res in zip(pending_tasks, pending_diag, results):
+            for m in methods:
+                ep_pcs[m].append(res["pcs"][m])
+            if res["align_rec"] is not None:
+                for k, v in res["align_rec"].items():
+                    align_stats[k].append(v)
+            if diag_info is not None and res["sampled_idx"] is not None:
+                ep_i, step_i, seed_i, depth_mm, lat_mm = diag_info
+                _save_diagnostic_plot(
+                    out_dir / f"g2a_diag_ep{ep_i:03d}_step{step_i:03d}.png",
+                    task[0],
+                    task[1],
+                    task[2],
+                    res["sampled_idx"],
+                    f"{env_id} ep={ep_i} seed={seed_i} step={step_i} depth={depth_mm:.1f}mm lat={lat_mm:.1f}mm",
                 )
-                t_sample_sec += time.perf_counter() - ts0
+                diag_saved += 1
 
-                for m in methods:
-                    ep_pcs[m].append(xyz[sampled[m]])
-                ep_states.append(st_vec)
-                ep_actions.append(act)
+    try:
+        with h5py.File(args.traj_path, "r") as hf:
+            for ep_idx, tkey in enumerate(traj_keys):
+                grp = hf[tkey]
+                seed = int(grp.attrs["seed"])
+                actions = grp["actions"][:].astype(np.float32)
+                init_state = load_nested_dict_h5(grp["init_state"])
 
-                n_crit_raw = int(masks["critical"].sum())
-                all_frame_raw_crit.append(n_crit_raw)
+                env.reset(seed=seed)
+                env.unwrapped.set_state_dict(init_state)
 
-                if stage["is_alignment_phase"]:
-                    align_stats["raw_total"].append(float(len(xyz)))
-                    align_stats["raw_crit"].append(float(n_crit_raw))
-                    align_stats["raw_peg_tip"].append(float(masks["peg_tip"].sum()))
-                    align_stats["raw_hole_rim"].append(float(masks["hole_rim"].sum()))
-                    align_stats["raw_ctrl"].append(float(masks["control"].sum()))
-                    for m in methods:
-                        idx = sampled[m]
-                        cov = samplers_ms.critical_coverage(
-                            xyz, idx, masks["critical"], taus_m=(0.002, 0.005)
+                ep_pcs: Dict[str, List[np.ndarray]] = {m: [] for m in methods}
+                ep_states: List[np.ndarray] = []
+                ep_actions: List[np.ndarray] = []
+                pending_tasks: List[Tuple[Any, ...]] = []
+                pending_diag: List[Optional[Tuple[int, int, int, float, float]]] = []
+                ep_diag_scheduled = False
+
+                for step_i, act in enumerate(actions):
+                    st_vec = envs_ms.extract_agent_pos(env)[0].copy()
+                    stage = envs_ms.compute_peg_stage_metrics(env, env_idx=0)
+
+                    tr0 = time.perf_counter()
+                    pc = envs_ms.extract_float_pointclouds_batched(
+                        env,
+                        camera_names=envs_ms.DEFAULT_CAMERAS,
+                        crop_bounds=envs_ms.DEFAULT_PEG_CROP_BOUNDS,
+                        need_rgb=False,
+                    )[0]
+                    t_render_sec += time.perf_counter() - tr0
+
+                    xyz = pc["xyz"]
+                    seg = pc["seg"]
+                    masks = envs_ms.compute_peg_part_masks(env, xyz, seg, env_idx=0)
+
+                    norm_acc.update("point_cloud", xyz)
+                    norm_acc.update("agent_pos", st_vec[None, :])
+                    norm_acc.update("action", act[None, :])
+
+                    ep_states.append(st_vec)
+                    ep_actions.append(act)
+
+                    want_diag = (
+                        stage["is_alignment_phase"]
+                        and diag_saved < args.diag_plots
+                        and not ep_diag_scheduled
+                        and stage["insertion_depth_m"] >= -0.04
+                    )
+                    if want_diag:
+                        ep_diag_scheduled = True
+                        pending_diag.append(
+                            (
+                                ep_idx,
+                                step_i,
+                                seed,
+                                stage["insertion_depth_m"] * 1000.0,
+                                stage["lateral_err_m"] * 1000.0,
+                            )
                         )
-                        uniq = np.unique(idx)
-                        align_stats[f"{m}_crit_pts"].append(cov["n_crit_sampled"])
-                        align_stats[f"{m}_peg_tip_pts"].append(float(masks["peg_tip"][uniq].sum()))
-                        align_stats[f"{m}_hole_rim_pts"].append(float(masks["hole_rim"][uniq].sum()))
-                        align_stats[f"{m}_cov_2mm"].append(cov["cov_2mm"])
-                        align_stats[f"{m}_cov_5mm"].append(cov["cov_5mm"])
+                    else:
+                        pending_diag.append(None)
 
-                    if diag_saved < args.diag_plots and not ep_diag_done and stage["insertion_depth_m"] >= -0.04:
-                        _save_diagnostic_plot(
-                            out_dir / f"g2a_diag_ep{ep_idx:03d}_step{step_i:03d}.png",
+                    pending_tasks.append(
+                        (
                             xyz,
-                            masks,
-                            sampled,
-                            f"{env_id} ep={ep_idx} seed={seed} step={step_i} "
-                            f"depth={stage['insertion_depth_m']*1000:.1f}mm lat={stage['lateral_err_m']*1000:.1f}mm",
+                            masks["critical"],
+                            masks["control"],
+                            masks["peg_tip"],
+                            masks["hole_rim"],
+                            args.n_points,
+                            args.lod_frac,
+                            seed * 1000 + step_i,
+                            tuple(methods),
+                            bool(stage["is_alignment_phase"]),
+                            bool(want_diag),
                         )
-                        diag_saved += 1
-                        ep_diag_done = True
+                    )
 
-                # Advance physics
-                env.step(act)
-                total_frames += 1
+                    if len(pending_tasks) >= args.sample_batch:
+                        _flush_sample_batch(pending_tasks, pending_diag, ep_pcs)
+                        pending_tasks.clear()
+                        pending_diag.clear()
 
-            end_metrics = envs_ms.compute_peg_stage_metrics(env, env_idx=0)
-            if end_metrics["success"]:
-                replay_successes += 1
+                    env.step(act)
+                    total_frames += 1
 
-            if not args.no_write_zarr:
-                tz0 = time.perf_counter()
-                st_arr = np.stack(ep_states, axis=0)
-                act_arr = np.stack(ep_actions, axis=0)
-                for m in methods:
-                    pc_arr = np.stack(ep_pcs[m], axis=0)
-                    writers[m].append_episode(pc_arr, st_arr, act_arr)
-                t_zarr_sec += time.perf_counter() - tz0
+                if pending_tasks:
+                    _flush_sample_batch(pending_tasks, pending_diag, ep_pcs)
+                    pending_tasks.clear()
+                    pending_diag.clear()
 
-            if (ep_idx + 1) in (1, 2) or (ep_idx + 1) % 5 == 0 or (ep_idx + 1) == len(traj_keys):
-                elapsed = time.perf_counter() - t_wall0
-                print(
-                    f"[Step 2] ep {ep_idx+1}/{len(traj_keys)} | frames={total_frames} | "
-                    f"align_frames={len(align_stats['raw_crit'])} | "
-                    f"replay_ok={replay_successes}/{ep_idx+1} | "
-                    f"speed={total_frames/max(elapsed,1e-3):.1f} fr/s "
-                    f"(render={t_render_sec/max(total_frames,1)*1000:.1f}ms, "
-                    f"sample={t_sample_sec/max(total_frames,1)*1000:.1f}ms)",
-                    flush=True,
-                )
+                end_metrics = envs_ms.compute_peg_stage_metrics(env, env_idx=0)
+                if end_metrics["success"]:
+                    replay_successes += 1
 
-    env.close()
+                if not args.no_write_zarr:
+                    tz0 = time.perf_counter()
+                    st_arr = np.stack(ep_states, axis=0)
+                    act_arr = np.stack(ep_actions, axis=0)
+                    for m in methods:
+                        pc_arr = np.stack(ep_pcs[m], axis=0)
+                        writers[m].append_episode(pc_arr, st_arr, act_arr)
+                    t_zarr_sec += time.perf_counter() - tz0
+
+                if (ep_idx + 1) in (1, 2) or (ep_idx + 1) % 5 == 0 or (ep_idx + 1) == len(traj_keys):
+                    elapsed = time.perf_counter() - t_wall0
+                    print(
+                        f"[Step 2] ep {ep_idx+1}/{len(traj_keys)} | frames={total_frames} | "
+                        f"align_frames={len(align_stats['raw_crit'])} | "
+                        f"replay_ok={replay_successes}/{ep_idx+1} | "
+                        f"speed={total_frames/max(elapsed,1e-3):.1f} fr/s "
+                        f"(render={t_render_sec/max(total_frames,1)*1000:.1f}ms, "
+                        f"sample_wall={t_sample_wall_sec/max(total_frames,1)*1000:.1f}ms)",
+                        flush=True,
+                    )
+    finally:
+        env.close()
+        if executor is not None:
+            executor.shutdown(wait=True)
 
     zarr_sizes_mb: Dict[str, float] = {}
     if not args.no_write_zarr:
@@ -449,7 +529,6 @@ def main(argv: Optional[List[str]] = None) -> None:
             zarr_sizes_mb[m] = round(_dir_size_bytes(w.path) / (1024 * 1024), 3)
         norm_path = zarr_dir / f"{env_id}_shared_normalizer.npz"
         norm_acc.save(str(norm_path))
-        # Also copy tiny normalizer summary into out_dir
         shutil.copy2(norm_path, out_dir / f"{env_id}_shared_normalizer.npz")
 
     t_wall = time.perf_counter() - t_wall0
@@ -469,7 +548,6 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     align_summary = {k: _summ(v) for k, v in align_stats.items()}
 
-    # Evaluate Gate G2-a Criteria 2 & 3
     raw_crit_p50 = align_summary["raw_crit"]["p50"] or 0.0
     fps_crit_p50 = align_summary.get("fps_crit_pts", {}).get("p50")
     fps_cov2_p50 = align_summary.get("fps_cov_2mm", {}).get("p50")
@@ -495,6 +573,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         "lod_frac": args.lod_frac,
         "methods": methods,
         "fpsample_enabled": bool(samplers_ms._HAS_FPSAMPLE),
+        "sample_workers": n_workers,
         "float_precision_check": prec_report,
         "replay_summary": {
             "episodes": len(traj_keys),
@@ -508,7 +587,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         "timing": {
             "wall_sec": round(t_wall, 2),
             "render_sec": round(t_render_sec, 2),
-            "sample_sec": round(t_sample_sec, 2),
+            "sample_wall_sec": round(t_sample_wall_sec, 2),
             "zarr_write_sec": round(t_zarr_sec, 2),
             "sec_per_ep": round(sec_per_ep, 3),
             "frames_per_sec": round(total_frames / max(t_wall, 1e-3), 2),
@@ -534,10 +613,19 @@ def main(argv: Optional[List[str]] = None) -> None:
         json.dump(report, rf, indent=2)
 
     print("\n=== Gate G2-a Step 2 Summary ===", flush=True)
-    print(f"Float32 surface err p50/p95 : {prec_report.get('float_surface_err_p50_mm')} / {prec_report.get('float_surface_err_p95_mm')} mm (int16 baseline p50: {prec_report.get('int16_mm_quant_err_p50_mm')} mm)", flush=True)
+    print(
+        f"Float32 surface err p50/p95 : {prec_report.get('float_surface_err_p50_mm')} / "
+        f"{prec_report.get('float_surface_err_p95_mm')} mm (int16 baseline p50: {prec_report.get('int16_mm_quant_err_p50_mm')} mm)",
+        flush=True,
+    )
     print(f"Replay consistency (GPU ren): {replay_successes}/{len(traj_keys)}", flush=True)
     print(f"Alignment frames analyzed   : {len(align_stats['raw_crit'])} / {total_frames}", flush=True)
-    print(f"Raw critical pts p10/p50/p90: {align_summary['raw_crit']['p10']} / {align_summary['raw_crit']['p50']} / {align_summary['raw_crit']['p90']} (peg_tip p50={align_summary['raw_peg_tip']['p50']}, hole_rim p50={align_summary['raw_hole_rim']['p50']})", flush=True)
+    print(
+        f"Raw critical pts p10/p50/p90: {align_summary['raw_crit']['p10']} / "
+        f"{align_summary['raw_crit']['p50']} / {align_summary['raw_crit']['p90']} "
+        f"(peg_tip p50={align_summary['raw_peg_tip']['p50']}, hole_rim p50={align_summary['raw_hole_rim']['p50']})",
+        flush=True,
+    )
     for m in methods:
         print(
             f"  {m:8s} @ {args.n_points}: crit_pts p50={align_summary[f'{m}_crit_pts']['p50']} "
@@ -545,8 +633,17 @@ def main(argv: Optional[List[str]] = None) -> None:
             f"cov@2mm p50={align_summary[f'{m}_cov_2mm']['p50']} | cov@5mm p50={align_summary[f'{m}_cov_5mm']['p50']}",
             flush=True,
         )
-    print(f"Throughput                  : {sec_per_ep:.2f} s/ep ({report['timing']['frames_per_sec']} fr/s) -> 500 eps ~ {report['timing']['extrapolated_500_ep_min']} min, 1000 eps ~ {report['timing']['extrapolated_1000_ep_min']} min", flush=True)
-    print(f"Disk (4 zarr stores)        : {total_zarr_mb:.1f} MB for {len(traj_keys)} eps -> 500 eps ~ {report['storage']['extrapolated_500_ep_gb_all_methods']} GB, 1000 eps ~ {report['storage']['extrapolated_1000_ep_gb_all_methods']} GB", flush=True)
+    print(
+        f"Throughput                  : {sec_per_ep:.2f} s/ep ({report['timing']['frames_per_sec']} fr/s) "
+        f"-> 500 eps ~ {report['timing']['extrapolated_500_ep_min']} min, 1000 eps ~ {report['timing']['extrapolated_1000_ep_min']} min",
+        flush=True,
+    )
+    print(
+        f"Disk (4 zarr stores)        : {total_zarr_mb:.1f} MB for {len(traj_keys)} eps "
+        f"-> 500 eps ~ {report['storage']['extrapolated_500_ep_gb_all_methods']} GB, "
+        f"1000 eps ~ {report['storage']['extrapolated_1000_ep_gb_all_methods']} GB",
+        flush=True,
+    )
     print(f"Gate G2-a Step 2 Verdict    : {'PASS' if report['gate_g2a_step2_verdict']['pass'] else 'FAIL'}", flush=True)
     print(f"Report written to           : {report_path}", flush=True)
 
