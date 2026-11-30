@@ -288,7 +288,7 @@ def test_p13_train_only_normalizer_immune_to_val_outliers(tmp_path):
     assert float(d["action_min"].min()) >= -0.51
 
     p1 = tmp_path / "norm1.npz"
-    sha1 = train_norm.save(str(p1))
+    sha1 = train_norm.save(str(p1), extra_meta={"z_min": "-0.005", "env_id": "PegInsertionSide2mm-v1"})
     assert sha1 == samplers_ms.compute_normalizer_npz_sha256(str(p1))
 
     # Perturbing any bound must change SHA256
@@ -604,7 +604,7 @@ def test_cross_module_symbols_kwargs_and_cli_flags():
         "--stop-after-steps", "4", "--log-every-steps", "2", "--val-every-steps", "4", "--out-dir", "o",
     ])
     s4.parse_args([
-        "--dp3-repo", "r", "--ckpt", "c.pt", "--init-manifest", "m.h5", "--sim-backend", "physx_gpu",
+        "--dp3-repo", "r", "--ckpt", "c.pt", "--init-manifest", "m.h5", "--sim-backend", "physx_cuda",
         "--num-episodes", "4", "--num-envs", "4", "--max-steps", "24", "--out-json", "o.json",
     ])
     s2b.parse_args([

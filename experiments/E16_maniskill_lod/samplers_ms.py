@@ -378,7 +378,7 @@ def compute_normalizer_npz_sha256(npz_path: str) -> str:
     """Recompute deterministic bounds hash from a saved normalizer .npz."""
     data = np.load(npz_path, allow_pickle=False)
     h = hashlib.sha256()
-    keys = sorted(k[:-4] for k in data.files if k.endswith("_min"))
+    keys = sorted(k[:-4] for k in data.files if k.endswith("_min") and not k.startswith("meta_"))
     for k in keys:
         h.update(k.encode("utf-8"))
         h.update(data[f"{k}_min"].astype(np.float32).tobytes())

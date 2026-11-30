@@ -308,7 +308,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--num-episodes", type=int, default=100)
     p.add_argument("--start-seed", type=int, default=DEFAULT_HELD_OUT_START_SEED, help="Held-out seed start (default 100000)")
     p.add_argument("--num-envs", type=int, default=16, help="Vectorized GPU envs per batch")
-    p.add_argument("--sim-backend", type=str, default="physx_gpu", choices=["physx_gpu", "physx_cpu"])
+    p.add_argument("--sim-backend", type=str, default="physx_cuda", choices=["physx_cuda", "physx_cpu", "gpu", "cpu"])
     p.add_argument("--max-steps", type=int, default=300)
     p.add_argument("--use-non-ema", action="store_true", help="Evaluate raw weights instead of EMA weights")
     p.add_argument("--pilot-mode", action="store_true", help="Allow pilot-only options like --early-stop-zero")
@@ -434,7 +434,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         ckpt_cfg.get("val_seeds", []),
     )
 
-    batch_envs = 1 if args.sim_backend == "physx_cpu" else min(args.num_envs, len(all_seeds))
+    is_cpu_sim = args.sim_backend in ("physx_cpu", "cpu")
+    batch_envs = 1 if is_cpu_sim else min(args.num_envs, len(all_seeds))
     if batch_envs > 1 and manifest_entries is None and not args.allow_unpaired_batch_rng:
         raise ValueError(
             f"Refusing to run num_envs={batch_envs} > 1 without --init-manifest (P0-2: PegInsertionSide "
@@ -592,7 +593,7 @@ def main(argv: Optional[List[str]] = None) -> None:
                     if step >= args.max_steps:
                         break
                     act_step = act_seq[:, a_i, :]
-                    if args.sim_backend == "physx_cpu":
+                    if is_cpu_sim:
                         env.step(act_step[0])
                     else:
                         env.step(torch.from_numpy(act_step).to(device=env.unwrapped.device, dtype=torch.float32))

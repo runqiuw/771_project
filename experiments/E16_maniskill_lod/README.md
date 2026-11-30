@@ -7,18 +7,20 @@
 
 ## Verification Status (Strictly Separated)
 
-1. **Verified on Colab CPU High-RAM & NVIDIA L4 (50-demo Gate G2-a, `g2a_results/g2a_step{1,2}_report.json`):**
+1. **Verified on Colab CPU High-RAM & NVIDIA L4 (50-demo Gate G2-a + Joint Smoke Suite, `g2a_results/g2a_step{1,2}_report.json` & `g2a_results/g4_joint_smoke_report.json`):**
    - **Step 1 (CPU, 50 demos, `PegInsertionSide2mm-v1`, `max_episode_steps=300`):** `50/54 = 92.6%` conversion & e2e success (`50/50 = 100.0%` strict pure-action replay); EE len p50 = `142.5`, max = `220`; arm saturation mean `0.95%`; `4.11 s/traj` on 4 CPU workers.
-   - **Step 2 (L4 GPU render + CPU physics, 512² `default` shader, 2,570 alignment frames):** float32 surface error p50 = `0.00001 mm`, dual-camera top-face z residual `0.00001 mm`, `50/50` GPU-rendered replay consistency; raw critical pts p50 = `505.5` (`peg_tip = 71.0`, `hole_rim = 407.0`); at `N=1024`, `FPS` retains only `7.0` critical pts (`cov@2mm = 4.3%`, `cov@5mm = 19.7%`) vs `LoD` `505.5` pts (`cov@2mm = 100.0%`). All 4 zarr stores = `305.9 MB` (`2.99 GB / 500 eps`, `5.97 GB / 1000 eps`).
-   - **Local CPU unit tests:** All G2-a audit fixes (`P0-1`, `P0-3`, `P0-5`, `P0-6`, `P0-7`, `P1-2` analytic masks, `P1-3`, `P1-4`, `P1-5`, `P1-7`, `P1-8`, `P2-1`, `P2-2`, `P2-3`, `P2-4`) covered in `test_e16_samplers.py`.
-2. **Pending 15-min Joint G4 (RTX PRO 6000 96 GB, `sm_120`) Smoke Test (`run_g4_smoke_colab.sh`):**
-   - `P0-4`: Replay all 50 verified CPU demos on `physx_gpu` (`B=1` & `B=8`) to verify GPU IK fidelity, TCP/peg-head drift, `per_scene_id`, and batched float32 residual.
-   - `P1-2`: Per-camera occlusion audit of `seed 6 / step 70..74` and tip/rim/both zero-visibility rates across all 50 demos.
-   - `P1-1`: Table actor fraction & `z_min ∈ {-0.005, +0.003, +0.005}` crop ablation to freeze formal workspace crop.
-   - `P0-2`: Freeze 100-ep held-out manifest (`seeds 100000..100099`) and verify exact fingerprint restoration on `physx_gpu` across `B=1, 2, 16` and shuffled order.
-   - `P0-1 / P0-7 / P1-4 / P1-7 / P1-9 / P1-10`: Real unmodified official DP3 (`@47385d9`) 4-step train + interrupt + 4-step `--resume`, fresh-process Step 4 reload + 2-run determinism + `~4x` render reduction + provenance mismatch rejection on `cu128` G4 hardware.
-3. **Subsequent Full-Scale Experiments (after Joint G4 Smoke PASS):**
-   - Gate **G2-b** (`PegInsertionSide2mm-v1`, 500–1000 demos, `60,000` optimizer steps, 100 frozen paired held-out episodes) -> clearance scaling (`1 mm`, `0.5 mm`) -> `PlugCharger-v1` (0.5 mm).
+   - **P0-4 (`physx_cpu` vs `physx_cuda` replay fidelity on all 50 verified demos):** `physx_cpu (B=1)` = **50/50 (100%)** (`98.1 s`); `physx_cuda (B=1)` = **4/50 (8%)** (`TCP drift p50/p95 = 6.52 / 85.48 mm`, `PegHead drift = 2.46 / 92.81 mm`; all 46 failures reached strict alignment then jammed at the 2 mm rim); `physx_cuda (B=8)` = `1/16`, with `agent_pos_shape_ok=True`, `per_scene_id_ok=True`, batched float32 surface residual `p50/p95 = 0.0 / 0.0001 mm`. **Decision:** lock evaluation physics to `physx_cpu` + GPU rendering (matching data collection 100%).
+   - **P1-1 (Table crop ablation across 50 demos):**
+     - `z_min = -0.005 m`: `raw_tot = 429k` (`table = 60.4%`, `FPS table = 74.8%`), `raw_crit = 493.0`, `FPS crit = 7.0` (`cov@2mm = 4.44%`), `LoD = 493.0` (`100%`).
+     - **`z_min = +0.003 m` (recommended formal default):** `raw_tot = 171k` (**`table = 0.0%`**, 2.5× smaller cloud), **`raw_crit = 493.0` (0 critical points lost, `both_zero = 5.59%` unchanged)**, **`FPS crit = 24.0` (`cov@2mm = 16.36%`)** vs `LoD = 493.0` (`cov@2mm = 100.0%`).
+   - **P1-2 (`seed 6 / step 72` per-camera occlusion audit):** Confirmed 100% physical occlusion + FoV (0 code/crop bug): in `base_camera`, both `peg_tip_center` and `hole_mouth_center` project behind `panda_hand` (`id=10`); in `hand_camera`, both project outside image FoV (`v = -285, -587`). Across all 2,570 alignment frames: `peg_tip_zero = 14.55%`, `hole_rim_zero = 12.96%`, `both_zero = 6.73%`; `ctrl_shortfall = 0.0%` (`raw_peg_tail p50 = 5,633.5`, `raw_box_ctrl p50 = 0.0`).
+   - **P0-2 (Frozen 100-ep held-out manifest `heldout_PegInsertionSide2mm_100.h5`, `seeds 100000..100099`):** Restored across `gpu_B1`, `gpu_B2`, `gpu_B16_ordered`, `gpu_B16_shuffled` with `all_pass=True`, `max_fingerprint_diff <= 5e-7`.
+   - **P0-1 / P0-7 / P1-4 / P1-7 / P1-10 (Real unmodified official DP3 `@47385d9` on L4 `torch=2.11.0+cu128`):** `Step 2 (10-ep zarr)` PASS (`129.9 s`) -> `Step 3 part1 (0->4)` PASS (`22.7 s`, `ema_step=4`) -> `Step 3 part2 (--resume 4->8)` PASS (`30.5 s`, `ema_step=8`) -> `Step 4` fresh-process reload × 2 PASS (`18.3 s` each, `determinism_ok=True`, `renders=24/96 = 0.25`, exact 4× savings) + `P0-7` mismatch rejection PASS in both `S3` and `S4`.
+   - **Local CPU unit tests:** `pytest -v tests/ experiments/E16_maniskill_lod/test_e16_samplers.py` = **73/73 passed** (including AST cross-module symbol/kwarg/CLI audit).
+2. **Remaining Hardware Check (when G4 capacity is available):**
+   - `P1-9` G4 (`RTX PRO 6000 96 GB, sm_120`) CUDA smoke & multi-process training throughput benchmark (Colab G4 & A100 returned `AssignFailure [4]` out-of-capacity during the 2026-11-30 smoke window, so the suite ran on L4).
+3. **Subsequent Full-Scale Experiments (Ready to Launch Once Parameters Frozen):**
+   - Gate **G2-b** (`PegInsertionSide2mm-v1`, 500–1000 demos, `z_min=+0.003`, `60,000` optimizer steps, 100 frozen paired held-out episodes on `physx_cpu` + GPU render) -> clearance scaling (`1 mm`, `0.5 mm`) -> `PlugCharger-v1` (0.5 mm).
 
 ---
 

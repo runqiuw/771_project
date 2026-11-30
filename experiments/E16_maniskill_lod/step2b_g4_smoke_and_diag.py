@@ -2,7 +2,7 @@
 
 Verifies all GPU-runtime-dependent audit items in a single structured run using
 the existing 50 verified Step-1 demos (`peg2mm_pd_ee_delta_pose.h5`):
-  1. p04_gpu_replay   : Replay all 50 CPU demos on physx_gpu (B=1 & B=8); compare
+  1. p04_gpu_replay   : Replay all 50 CPU demos on physx_cuda (B=1 & B=8); compare
                         strict final success, TCP/peg-head drift (mm), per_scene_id,
                         agent_pos shape, and batched float32 surface residual.
   2. p12_p11_diag     : Single GPU-rendered pass over the 50 demos measuring:
@@ -12,7 +12,7 @@ the existing 50 verified Step-1 demos (`peg2mm_pd_ee_delta_pose.h5`):
                                 ablation (raw counts, FPS@1024 & LoD@1024 coverage).
                         - P0-5: Equal-volume box_ctrl + peg_tail counts & shortfall.
   3. p02_init_manifest: Freeze 100-ep held-out manifest (seeds 100000..100999) and
-                        verify exact fingerprint restoration on physx_gpu across
+                        verify exact fingerprint restoration on physx_cuda across
                         B=1, B=2, B=16, and shuffled B=16 ordering.
   4. p01_dp3_roundtrip: Run Step 2 (10 eps, fps+lod) -> Step 3 (real official DP3
                         @47385d9, 4 steps + interrupt + 4 steps --resume) -> Step 4
@@ -100,19 +100,18 @@ def _load_h5_trajs(traj_path: str, max_eps: int = 0) -> Tuple[str, List[Dict[str
 
 
 # ---------------------------------------------------------------------------
-# Check 1: P0-4 CPU vs physx_gpu (B=1 and B=8) replay fidelity
+# Check 1: P0-4 CPU vs physx_cuda (B=1 and B=8) replay fidelity
+# Split across fresh processes because SAPIEN 3 forbids enabling GPU PhysX
+# after CPU PhysX has already been initialized in the same process.
 # ---------------------------------------------------------------------------
 
-def run_check_p04_gpu_replay(
+def run_check_p04_cpu_collect(
     env_id: str,
     trajs: List[Dict[str, Any]],
-    batch_b: int = 8,
-    batch_max_eps: int = 16,
-) -> Dict[str, Any]:
-    print(f"\n=== [Check 1 / P0-4] physx_cpu vs physx_gpu Replay ({len(trajs)} eps) ===", flush=True)
+    cache_pt: Path,
+) -> None:
+    print(f"\n=== [Check 1a / P0-4] physx_cpu Reference Replay ({len(trajs)} eps) ===", flush=True)
     t0 = time.perf_counter()
-
-    # 1a. CPU reference + exact initial state capture
     cpu_env = gym.make(
         env_id,
         num_envs=1,
@@ -156,9 +155,25 @@ def run_check_p04_gpu_replay(
         cpu_env.close()
 
     cpu_ok = sum(1 for r in cpu_refs if r["success_final"])
-    print(f"  [CPU B=1] strict final success: {cpu_ok}/{len(cpu_refs)}", flush=True)
+    print(f"  [CPU B=1] strict final success: {cpu_ok}/{len(cpu_refs)} ({time.perf_counter()-t0:.1f}s)", flush=True)
+    torch.save({"cpu_wall_sec": time.perf_counter() - t0, "cpu_refs": cpu_refs}, cache_pt)
 
-    # 1b. physx_gpu B=1 replay restoring exact frozen CPU initial state
+
+def run_check_p04_gpu_verify(
+    env_id: str,
+    cache_pt: Path,
+    batch_b: int = 8,
+    batch_max_eps: int = 16,
+) -> Dict[str, Any]:
+    blob = torch.load(cache_pt, map_location="cpu", weights_only=False)
+    cpu_refs: List[Dict[str, Any]] = blob["cpu_refs"]
+    cpu_wall = float(blob.get("cpu_wall_sec", 0.0))
+    cpu_ok = sum(1 for r in cpu_refs if r["success_final"])
+
+    print(f"\n=== [Check 1b / P0-4] physx_cuda Replay (B=1 x {len(cpu_refs)}, B={batch_b} x {min(batch_max_eps, len(cpu_refs))}) ===", flush=True)
+    t0 = time.perf_counter()
+
+    # 1b. physx_cuda B=1 replay restoring exact frozen CPU initial state
     gpu1_env = gym.make(
         env_id,
         num_envs=1,
@@ -166,7 +181,7 @@ def run_check_p04_gpu_replay(
         reward_mode="none",
         control_mode="pd_ee_delta_pose",
         render_mode=None,
-        sim_backend="physx_gpu",
+        sim_backend="physx_cuda",
         render_backend="gpu",
         reconfiguration_freq=1,
     )
@@ -227,7 +242,7 @@ def run_check_p04_gpu_replay(
         flush=True,
     )
 
-    # 1c. physx_gpu B=batch_b batched replay + render/ID/agent_pos check
+    # 1c. physx_cuda B=batch_b batched replay + render/ID/agent_pos check
     n_b_test = min(batch_max_eps, len(cpu_refs))
     eff_b = min(batch_b, n_b_test)
     gpu_b_env = gym.make(
@@ -237,7 +252,7 @@ def run_check_p04_gpu_replay(
         reward_mode="none",
         control_mode="pd_ee_delta_pose",
         render_mode=None,
-        sim_backend="physx_gpu",
+        sim_backend="physx_cuda",
         render_backend="gpu",
         reconfiguration_freq=1,
         sensor_configs=envs_ms.make_peg_sensor_configs(width=512, height=512, shader_pack="default"),
@@ -314,12 +329,12 @@ def run_check_p04_gpu_replay(
     gpu1_rate = gpu1_ok / max(1, len(gpu1_records))
     gpub_rate = gpub_ok / max(1, len(gpub_records))
     recommendation = (
-        "physx_gpu_verified_for_eval"
+        "physx_cuda_verified_for_eval"
         if (gpu1_rate >= 0.90 and gpub_rate >= 0.90 and agent_pos_shape_ok and per_scene_id_ok)
-        else "WARNING_physx_gpu_replay_diverged_use_physx_cpu_or_recollect_on_gpu"
+        else "WARNING_physx_cuda_replay_diverged_use_physx_cpu_or_recollect_on_gpu"
     )
     return {
-        "wall_sec": round(time.perf_counter() - t0, 2),
+        "wall_sec": round(cpu_wall + (time.perf_counter() - t0), 2),
         "n_episodes_cpu_and_gpu1": len(cpu_refs),
         "cpu_b1_final_success": f"{cpu_ok}/{len(cpu_refs)}",
         "cpu_b1_rate": round(cpu_ok / max(1, len(cpu_refs)), 4),
@@ -538,20 +553,31 @@ def run_check_p12_and_p11(
 
 # ---------------------------------------------------------------------------
 # Check 4: P0-2 Frozen Held-out Init Manifest across B=1, B=2, B=16, Shuffled
+# Split into CPU freeze subprocess + GPU verify subprocess for SAPIEN isolation.
 # ---------------------------------------------------------------------------
 
-def run_check_p02_init_manifest(
+def run_check_p02_freeze_cpu(
     env_id: str,
     manifest_h5_path: str,
     start_seed: int = 100_000,
     num_episodes: int = 100,
-) -> Dict[str, Any]:
-    print(f"\n=== [Check 4 / P0-2] Freezing & Verifying Held-out Manifest ({num_episodes} eps) ===", flush=True)
+) -> None:
+    print(f"\n=== [Check 4a / P0-2] Freezing Held-out Manifest on physx_cpu ({num_episodes} eps) ===", flush=True)
     t0 = time.perf_counter()
     seeds = [start_seed + i for i in range(num_episodes)]
     envs_ms.save_init_manifest(env_id, seeds, manifest_h5_path, sim_backend="physx_cpu")
+    print(f"  Frozen {len(seeds)} episodes -> {manifest_h5_path} ({time.perf_counter()-t0:.1f}s)", flush=True)
+
+
+def run_check_p02_verify_gpu(
+    env_id: str,
+    manifest_h5_path: str,
+) -> Dict[str, Any]:
+    print(f"\n=== [Check 4b / P0-2] Verifying Manifest Restore on physx_cuda (B=1/2/16/shuffled) ===", flush=True)
+    t0 = time.perf_counter()
     mdata = envs_ms.load_init_manifest(manifest_h5_path)
     eps = mdata["episodes"]
+    seeds = [int(e["seed"]) for e in eps]
 
     checks: Dict[str, Any] = {}
     configs = [
@@ -569,7 +595,7 @@ def run_check_p02_init_manifest(
             reward_mode="none",
             control_mode="pd_ee_delta_pose",
             render_mode=None,
-            sim_backend="physx_gpu",
+            sim_backend="physx_cuda",
             render_backend="gpu",
             reconfiguration_freq=1,
         )
@@ -629,7 +655,7 @@ def run_check_p01_dp3_roundtrip(
     dp3_repo: str,
     manifest_h5_path: str,
     work_dir: Path,
-    eval_sim_backend: str = "physx_gpu",
+    eval_sim_backend: str = "physx_cuda",
 ) -> Dict[str, Any]:
     print("\n=== [Check 5 / P0-1, P0-7, P1-4, P1-7, P1-10] Real Official DP3 Roundtrip ===", flush=True)
     t0 = time.perf_counter()
@@ -640,41 +666,54 @@ def run_check_p01_dp3_roundtrip(
     train_dir = work_dir / "dp3_smoke_train"
     eval_json_1 = work_dir / "dp3_smoke_eval_run1.json"
     eval_json_2 = work_dir / "dp3_smoke_eval_run2.json"
-    for d in (zarr_dir, s2_out, train_dir):
-        if d.exists():
-            shutil.rmtree(d)
-        d.mkdir(parents=True, exist_ok=True)
-
-    # 5a. Build verified 10-ep Zarr (fps + lod) with new Step 2
-    s2_res = _run_subproc(
-        [
-            py,
-            str(_THIS_DIR / "step2_render_and_audit_g2a.py"),
-            "--traj-path",
-            traj_path,
-            "--out-dir",
-            str(s2_out),
-            "--zarr-dir",
-            str(zarr_dir),
-            "--mode",
-            "pilot",
-            "--max-traj",
-            "10",
-            "--min-episodes",
-            "10",
-            "--methods",
-            "fps,lod",
-            "--sample-workers",
-            "8",
-            "--diag-plots",
-            "1",
-            "--overwrite",
-        ]
-    )
-    print(f"  [Step 2 10-ep zarr] ok={s2_res['ok']} ({s2_res['wall_sec']}s)", flush=True)
-
     lod_zarr = zarr_dir / "PegInsertionSide2mm-v1_lod_n1024.zarr"
     shared_norm = zarr_dir / "PegInsertionSide2mm-v1_shared_normalizer.npz"
+
+    reuse_zarr = (
+        os.environ.get("REUSE_SMOKE_ZARR") == "1"
+        and lod_zarr.exists()
+        and shared_norm.exists()
+        and (zarr_dir / "PegInsertionSide2mm-v1_dataset_manifest.json").exists()
+    )
+    if train_dir.exists():
+        shutil.rmtree(train_dir)
+    train_dir.mkdir(parents=True, exist_ok=True)
+
+    if reuse_zarr:
+        s2_res = {"ok": True, "returncode": 0, "wall_sec": 0.0, "reused_existing_zarr": True}
+        print("  [Step 2 10-ep zarr] reused existing verified zarr (REUSE_SMOKE_ZARR=1)", flush=True)
+    else:
+        for d in (zarr_dir, s2_out):
+            if d.exists():
+                shutil.rmtree(d)
+            d.mkdir(parents=True, exist_ok=True)
+        # 5a. Build verified 10-ep Zarr (fps + lod) with new Step 2
+        s2_res = _run_subproc(
+            [
+                py,
+                str(_THIS_DIR / "step2_render_and_audit_g2a.py"),
+                "--traj-path",
+                traj_path,
+                "--out-dir",
+                str(s2_out),
+                "--zarr-dir",
+                str(zarr_dir),
+                "--mode",
+                "pilot",
+                "--max-traj",
+                "10",
+                "--min-episodes",
+                "10",
+                "--methods",
+                "fps,lod",
+                "--sample-workers",
+                "8",
+                "--diag-plots",
+                "1",
+                "--overwrite",
+            ]
+        )
+        print(f"  [Step 2 10-ep zarr] ok={s2_res['ok']} ({s2_res['wall_sec']}s)", flush=True)
 
     # 5b. Step 3 real official DP3: run 4 steps of 8-step cosine schedule, stop early, then --resume to 8!
     s3_part1 = _run_subproc(
@@ -779,7 +818,7 @@ def run_check_p01_dp3_roundtrip(
         "--num-episodes",
         "4",
         "--num-envs",
-        "4" if eval_sim_backend == "physx_gpu" else "1",
+        "4" if eval_sim_backend == "physx_cuda" else "1",
         "--max-steps",
         "24",
     ]
@@ -894,7 +933,30 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     p.add_argument("--max-eps", type=int, default=0, help="Optional cap on H5 episodes (0=all 50)")
     p.add_argument("--manifest-episodes", type=int, default=100)
+    p.add_argument("--internal-subtask", type=str, default=None, help=argparse.SUPPRESS)
     return p.parse_args(argv)
+
+
+def _run_isolated_subtask(args: argparse.Namespace, subtask: str) -> None:
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--traj-path",
+        args.traj_path,
+        "--dp3-repo",
+        args.dp3_repo,
+        "--work-dir",
+        args.work_dir,
+        "--out-dir",
+        args.out_dir,
+        "--max-eps",
+        str(args.max_eps),
+        "--manifest-episodes",
+        str(args.manifest_episodes),
+        "--internal-subtask",
+        subtask,
+    ]
+    subprocess.run(cmd, check=True)
 
 
 def main(argv: Optional[List[str]] = None) -> None:
@@ -905,11 +967,34 @@ def main(argv: Optional[List[str]] = None) -> None:
     work_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    env_id, trajs = _load_h5_trajs(args.traj_path, max_eps=args.max_eps)
+    manifest_h5 = str(out_dir / f"heldout_{env_id.replace('-v1', '')}_{args.manifest_episodes}.h5")
+    p04_cache_pt = work_dir / "p04_cpu_refs.pt"
+
+    # Internal isolated worker entrypoints (each gets a clean SAPIEN PhysX CPU or GPU context)
+    if args.internal_subtask == "p04_cpu":
+        run_check_p04_cpu_collect(env_id, trajs, p04_cache_pt)
+        return
+    if args.internal_subtask == "p04_gpu":
+        res = run_check_p04_gpu_verify(env_id, p04_cache_pt)
+        _atomic_write_json(work_dir / "res_p04.json", res)
+        return
+    if args.internal_subtask == "p12_p11":
+        res = run_check_p12_and_p11(env_id, trajs)
+        _atomic_write_json(work_dir / "res_p12_p11.json", res)
+        return
+    if args.internal_subtask == "p02_freeze":
+        run_check_p02_freeze_cpu(env_id, manifest_h5, start_seed=100_000, num_episodes=args.manifest_episodes)
+        return
+    if args.internal_subtask == "p02_verify":
+        res = run_check_p02_verify_gpu(env_id, manifest_h5)
+        _atomic_write_json(work_dir / "res_p02.json", res)
+        return
+
     import mani_skill
     import sapien
 
     gpu_name = torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
-    env_id, trajs = _load_h5_trajs(args.traj_path, max_eps=args.max_eps)
     print(
         f"=== G4 Joint Smoke & Diagnostics ===\n"
         f"GPU={gpu_name} | torch={torch.__version__} | cuda={torch.version.cuda} | "
@@ -917,6 +1002,14 @@ def main(argv: Optional[List[str]] = None) -> None:
         f"env={env_id} | trajs={len(trajs)} | checks={checks}",
         flush=True,
     )
+
+    report_path = out_dir / "g4_joint_smoke_report.json"
+    prior_results: Dict[str, Any] = {}
+    if report_path.exists():
+        try:
+            prior_results = json.loads(report_path.read_text(encoding="utf-8")).get("results", {})
+        except Exception:
+            prior_results = {}
 
     t_all = time.perf_counter()
     report: Dict[str, Any] = {
@@ -929,29 +1022,33 @@ def main(argv: Optional[List[str]] = None) -> None:
         "env_id": env_id,
         "traj_path": args.traj_path,
         "n_trajs": len(trajs),
-        "results": {},
+        "results": dict(prior_results),
     }
 
-    manifest_h5 = str(out_dir / f"heldout_{env_id.replace('-v1', '')}_{args.manifest_episodes}.h5")
-    eval_backend_for_p01 = "physx_gpu"
+    eval_backend_for_p01 = "physx_cuda"
+    if "p04_gpu_replay" in prior_results and prior_results["p04_gpu_replay"].get("gpu_b1_rate", 1.0) < 0.90:
+        eval_backend_for_p01 = "physx_cpu"
 
     if "p04_gpu_replay" in checks:
-        res_p04 = run_check_p04_gpu_replay(env_id, trajs)
+        _run_isolated_subtask(args, "p04_cpu")
+        _run_isolated_subtask(args, "p04_gpu")
+        res_p04 = json.loads((work_dir / "res_p04.json").read_text(encoding="utf-8"))
         report["results"]["p04_gpu_replay"] = res_p04
         if res_p04["gpu_b1_rate"] < 0.90:
             eval_backend_for_p01 = "physx_cpu"
 
     if "p12_p11_diag" in checks:
-        report["results"]["p12_p11_diag"] = run_check_p12_and_p11(env_id, trajs)
+        _run_isolated_subtask(args, "p12_p11")
+        report["results"]["p12_p11_diag"] = json.loads((work_dir / "res_p12_p11.json").read_text(encoding="utf-8"))
 
     if "p02_init_manifest" in checks:
-        report["results"]["p02_init_manifest"] = run_check_p02_init_manifest(
-            env_id, manifest_h5, start_seed=100_000, num_episodes=args.manifest_episodes
-        )
+        _run_isolated_subtask(args, "p02_freeze")
+        _run_isolated_subtask(args, "p02_verify")
+        report["results"]["p02_init_manifest"] = json.loads((work_dir / "res_p02.json").read_text(encoding="utf-8"))
 
     if "p01_dp3_roundtrip" in checks:
         if not Path(manifest_h5).exists():
-            envs_ms.save_init_manifest(env_id, [100_000 + i for i in range(8)], manifest_h5, sim_backend="physx_cpu")
+            _run_isolated_subtask(args, "p02_freeze")
         report["results"]["p01_dp3_roundtrip"] = run_check_p01_dp3_roundtrip(
             traj_path=args.traj_path,
             dp3_repo=args.dp3_repo,

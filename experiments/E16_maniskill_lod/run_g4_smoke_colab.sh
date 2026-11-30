@@ -71,14 +71,16 @@ mkdir -p "${WORK_LOCAL}" "${OUT_LOCAL}" "${OUT_DRIVE}"
 cp -v "${TRAJ_DRIVE}" "${WORK_LOCAL}/peg2mm_pd_ee_delta_pose.h5"
 
 echo "=== Running Joint G4 Smoke & Diagnostic Suite (${CHECKS}) ==="
+SMOKE_RC=0
 "${VENV}/bin/python" "${CODE_LOCAL}/step2b_g4_smoke_and_diag.py" \
   --traj-path "${WORK_LOCAL}/peg2mm_pd_ee_delta_pose.h5" \
   --dp3-repo "${DP3_REPO}" \
   --work-dir "${WORK_LOCAL}" \
   --out-dir "${OUT_LOCAL}" \
-  --checks "${CHECKS}"
+  --checks "${CHECKS}" || SMOKE_RC=$?
 
-cp -v "${OUT_LOCAL}/g4_joint_smoke_report.json" "${OUT_DRIVE}/"
+cp -v "${OUT_LOCAL}/g4_joint_smoke_report.json" "${OUT_DRIVE}/" || true
 cp -v "${OUT_LOCAL}"/heldout_*.h5 "${OUT_DRIVE}/" || true
-(cd "${OUT_DRIVE}" && sha256sum g4_joint_smoke_report.json heldout_*.h5 > SHA256SUMS.txt)
-echo "=== Joint G4 Smoke Complete (copied to ${OUT_DRIVE}) ==="
+(cd "${OUT_DRIVE}" && sha256sum g4_joint_smoke_report.json heldout_*.h5 > SHA256SUMS.txt) || true
+echo "=== Joint G4 Smoke Complete (rc=${SMOKE_RC}, copied to ${OUT_DRIVE}) ==="
+exit "${SMOKE_RC}"
