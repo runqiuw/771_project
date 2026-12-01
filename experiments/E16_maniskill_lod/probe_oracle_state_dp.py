@@ -1,9 +1,17 @@
-"""Decisive <20-min Oracle-State DP3 Upper-Bound Probe for Gate G2-b Round-2 Review.
+"""Oracle-State DP3 Upper-Bound Probe for Gate G2-b Round-2 Review.
 
 Tests whether the exact 500 `peg2mm_pd_ee_delta_pose.h5` demos + `pd_ee_delta_pose`
 controller + official DP3 ConditionalUnet1D (512, 1024, 2048) + DDIMScheduler can
-solve PegInsertionSide2mm-v1 and PegInsertionSide3mm-v1 when given PERFECT simulator
+solve PegInsertionSide2mm-v1 and PegInsertionSide3mm-v1 when given exact simulator
 GT geometric state (34D, zero point-cloud perception error).
+
+Execution note (2026-12-01, Colab Tesla T4 FP32):
+  - Replay (4 CPU workers, 500/500 eps): 319.7s
+  - Training (8,000 steps, batch_size=128, best_val=0.00338@7k): 5,065.9s (~84 min)
+  - Eval (`PegInsertionSide2mm-v1`, exec_steps=8): stopped early at 30/50 (5,499.8s,
+    ~183 s/ep) after hitting 4/30 (13.3%) final insertion (25/30 grasp; interim
+    one-sided binomial p=0.00151 vs 40% pass bar). `2mm exec=2` and `3mm exec=8`
+    were not run; stdout is archived in `g2b_results/oracle_state_dp3_t4_stdout.txt`.
 
 Zero edits to E16 core pipeline or upstream 3D-Diffusion-Policy.
 """

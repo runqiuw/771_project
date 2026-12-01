@@ -1,7 +1,7 @@
 # E16_maniskill_lod
 
 - **Question:** Under a fixed point budget ($N = 1024$) on real physical millimeter / sub-millimeter contact-rich insertion in ManiSkill3 (`PegInsertionSide` 2 / 1 / 0.5 mm and later `PlugCharger-v1` 0.5 mm), does allocating points to task-critical local geometry (`LoD`) outperform `FPS`, `Uniform`, and quota-matched equal-volume non-critical `LoD-ctrl` using unmodified official **DP3** (`@47385d9`, 0 network edits, shared train-only pre-sampling normalizer)?
-- **Phase / status:** Plan 2 (mainline, branch `exp/plan23-maniskill-lod`) · **Parameters frozen (`physx_cpu` + GPU render default, `z_min = +0.003 m`, 4-shard Step 4 eval + merge, 1-min G4 `sm_120` preflight gate) — ready to launch 500-ep Gate G2-b on real G4.**
+- **Phase / status:** Plan 2 & Plan 3 (branch `exp/plan23-maniskill-lod`) · **CLOSED — Option 5 HARD NO-GO** (Gate G2-a PASS; Gate G2-b FAIL across World-DP3 `0–1%`, Hand-Frame Adapt3R Attention DP3 `0–1%`, and 34D Oracle-State DP3 `4/30 = 13.3%`; Plan 3 `Lift3D` gated off, not executed). See **[PLAN2_FINAL_REPORT.md](PLAN2_FINAL_REPORT.md)** and archived artifacts in **`g2b_results/`**.
 
 ---
 
