@@ -716,3 +716,91 @@ def test_cross_module_symbols_kwargs_and_cli_flags():
     ])
 
     assert errors == [], "Cross-module audit failures:\n" + "\n".join(errors)
+
+
+def test_step4_exec_steps_override_and_history_alignment():
+    """Verify --exec-steps validation, exact obs history cadence, and shard provenance."""
+    import collections
+    import step4_eval_dp3_g2b as s4
+
+    base_cfg = {
+        "env_id": "PegInsertionSide2mm-v1",
+        "sampler": "lod",
+        "lod_frac": 0.5,
+        "resolution": [512, 512],
+        "z_min": 0.003,
+        "n_points": 1024,
+        "state_dim": 16,
+        "action_dim": 7,
+        "horizon": 16,
+        "n_obs_steps": 2,
+        "n_action_steps": 8,
+        "encoder_output_dim": 64,
+    }
+    ecfg_def = s4.resolve_and_verify_eval_config(base_cfg)
+    assert ecfg_def["exec_steps"] == 8 and ecfg_def["n_action_steps"] == 8
+    ecfg_2 = s4.resolve_and_verify_eval_config(base_cfg, exec_steps=2)
+    assert ecfg_2["exec_steps"] == 2 and ecfg_2["n_action_steps"] == 8
+
+    for bad in (0, -1, 9):
+        try:
+            s4.resolve_and_verify_eval_config(base_cfg, exec_steps=bad)
+            raise AssertionError(f"Expected ValueError for exec_steps={bad}")
+        except ValueError:
+            pass
+
+    # Exact observation-history invariant over 300 steps for exec_steps in (8, 2, 1)
+    for k, expected_captures in ((8, 75), (2, 300), (1, 300)):
+        hist = collections.deque([0, 0], maxlen=2)
+        captures = 1
+        step = 0
+        while step < 300:
+            assert list(hist) == [max(step - 1, 0), step]
+            for a_i in range(k):
+                if step >= 300:
+                    break
+                step += 1
+                if s4.should_capture_obs_at_chunk_step(a_i, k, 2, step, 300):
+                    hist.append(step)
+                    captures += 1
+        assert captures == expected_captures
+
+    # merge_eval_shards must reject mismatched exec_steps across shards
+    sh0 = {
+        "primary_endpoint": "strict_final_success_at_step_300",
+        "ckpt": "c.pt",
+        "ckpt_weights_key": "ema_state_dict",
+        "ckpt_global_step": 20000,
+        "ckpt_normalizer_sha256": "abc",
+        "ckpt_dp3_git_commit": "47385d9",
+        "env_id": "PegInsertionSide2mm-v1",
+        "sampler": "lod",
+        "n_points": 1024,
+        "lod_frac": 0.5,
+        "z_min": 0.003,
+        "crop_bounds": [[-0.35, -0.45, 0.003], [0.35, 0.55, 0.45]],
+        "mask_version": "v2_equal_vol_oracle_gt",
+        "horizon": 16,
+        "n_obs_steps": 2,
+        "n_action_steps": 8,
+        "exec_steps": 2,
+        "is_cross_eval": False,
+        "cross_eval_overrides": [],
+        "init_manifest": "m.h5",
+        "sim_backend": "physx_cpu",
+        "num_envs": 1,
+        "max_steps": 300,
+        "shard_idx": 0,
+        "num_shards": 2,
+        "total_requested_episodes": 2,
+        "episodes": [{"global_index": 0, "seed": 100000, "success_final": False, "success_ever": False, "ever_grasped": True, "ever_near_hole": True, "ever_aligned_strict": False}],
+    }
+    sh1 = dict(sh0, shard_idx=1, exec_steps=8, episodes=[dict(sh0["episodes"][0], global_index=1, seed=100001)])
+    try:
+        s4.merge_eval_shards([sh0, sh1])
+        raise AssertionError("Expected ValueError for mismatched exec_steps across shards")
+    except ValueError as exc:
+        assert "exec_steps" in str(exc)
+    sh1["exec_steps"] = 2
+    merged = s4.merge_eval_shards([sh0, sh1])
+    assert merged["exec_steps"] == 2 and merged["n_action_steps"] == 8 and merged["horizon"] == 16

@@ -194,6 +194,7 @@ def resolve_and_verify_eval_config(
     width: Optional[int] = None,
     height: Optional[int] = None,
     z_min: Optional[float] = None,
+    exec_steps: Optional[int] = None,
     allow_cross_eval: bool = False,
 ) -> Dict[str, Any]:
     """Restore eval config from checkpoint and reject mismatching overrides unless --allow-cross-eval (P0-7)."""
@@ -245,6 +246,11 @@ def resolve_and_verify_eval_config(
         batch_size=1,
         max_steps=1,
     )
+    eff_exec_steps = n_action_steps if exec_steps is None else int(exec_steps)
+    if not (1 <= eff_exec_steps <= n_action_steps):
+        raise ValueError(
+            f"--exec-steps must satisfy 1 <= exec_steps <= n_action_steps ({n_action_steps}), got {eff_exec_steps}"
+        )
 
     return {
         "env_id": str(env_id) if env_id is not None else ckpt_env_id,
@@ -262,6 +268,7 @@ def resolve_and_verify_eval_config(
         "horizon": horizon,
         "n_obs_steps": n_obs_steps,
         "n_action_steps": n_action_steps,
+        "exec_steps": eff_exec_steps,
         "encoder_output_dim": int(ckpt_cfg["encoder_output_dim"]),
         "is_cross_eval": bool(mismatches),
         "cross_eval_overrides": mismatches,
@@ -336,6 +343,10 @@ _SHARD_INVARIANT_KEYS: Tuple[str, ...] = (
     "z_min",
     "crop_bounds",
     "mask_version",
+    "horizon",
+    "n_obs_steps",
+    "n_action_steps",
+    "exec_steps",
     "is_cross_eval",
     "cross_eval_overrides",
     "init_manifest",
@@ -412,6 +423,10 @@ def merge_eval_shards(shard_payloads: Sequence[Dict[str, Any]]) -> Dict[str, Any
         "z_min": ref["z_min"],
         "crop_bounds": ref["crop_bounds"],
         "mask_version": ref["mask_version"],
+        "horizon": ref.get("horizon"),
+        "n_obs_steps": ref.get("n_obs_steps"),
+        "n_action_steps": ref.get("n_action_steps"),
+        "exec_steps": ref.get("exec_steps"),
         "is_cross_eval": ref["is_cross_eval"],
         "cross_eval_overrides": ref["cross_eval_overrides"],
         "init_manifest": ref["init_manifest"],
@@ -471,6 +486,12 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--num-envs", type=int, default=1, help="Envs per batch (forced to 1 on physx_cpu; >1 for physx_cuda debugging)")
     p.add_argument("--sim-backend", type=str, default="physx_cpu", choices=["physx_cpu", "physx_cuda", "cpu", "gpu"])
     p.add_argument("--max-steps", type=int, default=300)
+    p.add_argument(
+        "--exec-steps",
+        type=int,
+        default=None,
+        help="Evaluator-only action-chunk execution length (1..n_action_steps; default = ckpt n_action_steps)",
+    )
     p.add_argument("--use-non-ema", action="store_true", help="Evaluate raw weights instead of EMA weights")
     p.add_argument("--pilot-mode", action="store_true", help="Allow pilot-only options like --early-stop-zero")
     p.add_argument("--early-stop-zero", type=int, default=0, help="Pilot-only: stop early if first K episodes are 0/K final+ever")
@@ -572,6 +593,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         width=args.width,
         height=args.height,
         z_min=args.z_min,
+        exec_steps=args.exec_steps,
         allow_cross_eval=args.allow_cross_eval,
     )
 
@@ -580,6 +602,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     n_points = ecfg["n_points"]
     n_obs_steps = ecfg["n_obs_steps"]
     n_action_steps = ecfg["n_action_steps"]
+    exec_steps = ecfg["exec_steps"]
     crop_bounds = ecfg["crop_bounds"]
     lod_frac = ecfg["lod_frac"]
     need_part_masks = sampler in ("lod", "lod_ctrl")
@@ -649,7 +672,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         f"episodes={len(shard_seeds)}/{total_requested} (seeds {shard_seeds[0]}..{shard_seeds[-1]}) | "
         f"init_manifest={args.init_manifest or 'NONE(B=1_exact)'}\n"
         f"sim_backend={args.sim_backend} | num_envs={batch_envs} | "
-        f"obs_capture=last_{n_obs_steps}_of_{n_action_steps}",
+        f"obs_capture=last_{n_obs_steps}_of_{exec_steps} (ckpt_n_action_steps={n_action_steps})",
         flush=True,
     )
 
@@ -783,13 +806,13 @@ def main(argv: Optional[List[str]] = None) -> None:
                         torch.cuda.manual_seed(inf_seed)
                     act_seq = policy.predict_action(obs_dict)["action"].detach().cpu().numpy()
 
-                if act_seq.shape[1] < n_action_steps:
+                if act_seq.shape[1] < exec_steps:
                     raise RuntimeError(
-                        f"DP3 predict_action returned {act_seq.shape[1]} steps < n_action_steps={n_action_steps}"
+                        f"DP3 predict_action returned {act_seq.shape[1]} steps < exec_steps={exec_steps}"
                     )
                 decision_idx += 1
 
-                for a_i in range(n_action_steps):
+                for a_i in range(exec_steps):
                     if step >= args.max_steps:
                         break
                     act_step = act_seq[:, a_i, :]
@@ -822,8 +845,8 @@ def main(argv: Optional[List[str]] = None) -> None:
                         else:
                             current_success_streak[i] = 0
 
-                    # P1-7: Capture obs ONLY on the final n_obs_steps of each action chunk (~4x faster)
-                    if should_capture_obs_at_chunk_step(a_i, n_action_steps, n_obs_steps, step, args.max_steps):
+                    # P1-7: Capture obs ONLY on the final n_obs_steps of each executed action chunk
+                    if should_capture_obs_at_chunk_step(a_i, exec_steps, n_obs_steps, step, args.max_steps):
                         _capture_obs(step)
 
             # P0-3: Strict final metrics at fixed max_steps=300 (independent of other batch slots)
@@ -888,6 +911,10 @@ def main(argv: Optional[List[str]] = None) -> None:
         "z_min": ecfg["z_min"],
         "crop_bounds": [list(crop_bounds[0]), list(crop_bounds[1])],
         "mask_version": ecfg["mask_version"],
+        "horizon": ecfg["horizon"],
+        "n_obs_steps": n_obs_steps,
+        "n_action_steps": n_action_steps,
+        "exec_steps": exec_steps,
         "is_cross_eval": ecfg["is_cross_eval"],
         "cross_eval_overrides": ecfg["cross_eval_overrides"],
         "init_manifest": args.init_manifest,
