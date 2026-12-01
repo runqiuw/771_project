@@ -47,16 +47,12 @@ def extract_oracle_state(env) -> np.ndarray:
     return np.concatenate([agent_pos, peg_pose, peg_hs, hole_pose, hole_r], axis=-1)
 
 
-def build_oracle_zarr(traj_h5: str, out_zarr: Path, max_traj: int = 0) -> Dict[str, Any]:
-    """Replay verified H5 demos on CPU (0 rendering) and write a tiny 34D oracle-state Zarr."""
+def _replay_worker(worker_args: tuple) -> List[tuple]:
+    """Replay a disjoint chunk of episodes in a clean spawned process (avoids SAPIEN pthread-key leak)."""
     import gymnasium as gym
     import h5py
-    import shutil
-    import zarr
 
-    if out_zarr.exists():
-        shutil.rmtree(out_zarr)
-
+    traj_h5, chunk_keys, worker_id = worker_args
     env = gym.make(
         "PegInsertionSide2mm-v1",
         num_envs=1,
@@ -68,20 +64,11 @@ def build_oracle_zarr(traj_h5: str, out_zarr: Path, max_traj: int = 0) -> Dict[s
         render_backend="none",
         reconfiguration_freq=1,
     )
-
-    states_all: List[np.ndarray] = []
-    actions_all: List[np.ndarray] = []
-    ep_ends: List[int] = []
-    ep_seeds: List[int] = []
-    total_steps = 0
+    out: List[tuple] = []
     t0 = time.perf_counter()
-
     try:
         with h5py.File(traj_h5, "r") as hf:
-            keys = sorted(hf.keys(), key=lambda s: int(s.split("_")[1]))
-            if max_traj > 0:
-                keys = keys[:max_traj]
-            for idx, tk in enumerate(keys):
+            for j, (orig_idx, tk) in enumerate(chunk_keys):
                 grp = hf[tk]
                 seed = int(grp.attrs["seed"])
                 acts = grp["actions"][:].astype(np.float32)
@@ -96,15 +83,54 @@ def build_oracle_zarr(traj_h5: str, out_zarr: Path, max_traj: int = 0) -> Dict[s
                 end_m = envs_ms.compute_peg_stage_metrics(env, env_idx=0)
                 if not end_m["success"]:
                     raise RuntimeError(f"Replay failed on {tk} (seed={seed})!")
-                states_all.append(ep_st)
-                actions_all.append(acts)
-                total_steps += len(acts)
-                ep_ends.append(total_steps)
-                ep_seeds.append(seed)
-                if (idx + 1) % 100 == 0 or (idx + 1) == len(keys):
-                    print(f"[Oracle Replay] {idx+1}/{len(keys)} eps | frames={total_steps} | {time.perf_counter()-t0:.1f}s", flush=True)
+                out.append((orig_idx, seed, ep_st, acts))
+                if (j + 1) % 50 == 0 or (j + 1) == len(chunk_keys):
+                    print(f"[Oracle Replay w{worker_id}] {j+1}/{len(chunk_keys)} eps | {time.perf_counter()-t0:.1f}s", flush=True)
     finally:
         env.close()
+    return out
+
+
+def build_oracle_zarr(traj_h5: str, out_zarr: Path, max_traj: int = 0, num_workers: int = 4) -> Dict[str, Any]:
+    """Replay verified H5 demos in parallel spawned CPU workers (0 rendering) and write 34D oracle Zarr."""
+    from concurrent.futures import ProcessPoolExecutor
+    import h5py
+    import multiprocessing as mp
+    import shutil
+    import zarr
+
+    if out_zarr.exists():
+        shutil.rmtree(out_zarr)
+
+    with h5py.File(traj_h5, "r") as hf:
+        keys = sorted(hf.keys(), key=lambda s: int(s.split("_")[1]))
+        if max_traj > 0:
+            keys = keys[:max_traj]
+
+    indexed = list(enumerate(keys))
+    n_w = max(1, min(int(num_workers), len(indexed)))
+    chunks = [indexed[i::n_w] for i in range(n_w)]
+    t0 = time.perf_counter()
+
+    all_recs: List[tuple] = []
+    if n_w > 1:
+        ctx = mp.get_context("spawn")
+        with ProcessPoolExecutor(max_workers=n_w, mp_context=ctx) as ex:
+            for part in ex.map(_replay_worker, [(traj_h5, ch, wid) for wid, ch in enumerate(chunks)]):
+                all_recs.extend(part)
+    else:
+        all_recs.extend(_replay_worker((traj_h5, indexed, 0)))
+
+    all_recs.sort(key=lambda x: x[0])
+    states_all = [r[2] for r in all_recs]
+    actions_all = [r[3] for r in all_recs]
+    ep_seeds = [r[1] for r in all_recs]
+    ep_ends: List[int] = []
+    total_steps = 0
+    for acts in actions_all:
+        total_steps += len(acts)
+        ep_ends.append(total_steps)
+    print(f"[Oracle Replay] Done {len(ep_ends)} eps ({total_steps} frames) in {time.perf_counter()-t0:.1f}s ({n_w} workers)", flush=True)
 
     st_cat = np.concatenate(states_all, axis=0)
     act_cat = np.concatenate(actions_all, axis=0)
