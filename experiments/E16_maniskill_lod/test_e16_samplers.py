@@ -804,3 +804,66 @@ def test_step4_exec_steps_override_and_history_alignment():
     sh1["exec_steps"] = 2
     merged = s4.merge_eval_shards([sh0, sh1])
     assert merged["exec_steps"] == 2 and merged["n_action_steps"] == 8 and merged["horizon"] == 16
+
+
+def test_hand_frame_transform_bounds_and_attention_extractor():
+    """Verify world->TCP hand-frame transform, sampler-independent bounds, and AttentionExtractor."""
+    import torch
+    import envs_ms
+    import step3_train_dp3_g2b as s3
+
+    rng = np.random.default_rng(7)
+    # Test quaternion -> rotmat orthogonality & exact 90-deg Z rotation
+    q90 = np.array([np.cos(np.pi / 4), 0.0, 0.0, np.sin(np.pi / 4)], dtype=np.float32)
+    R90 = envs_ms.quat_wxyz_to_rotmat(q90)
+    assert np.allclose(R90 @ R90.T, np.eye(3), atol=1e-6)
+    # Local x-axis [1,0,0] rotated +90 deg around Z -> world [0,1,0], so world [0,1,0] -> local [1,0,0]
+    st = np.zeros((2, 16), dtype=np.float32)
+    st[:, 9:12] = np.array([[0.1, -0.2, 0.3], [0.0, 0.0, 0.0]], dtype=np.float32)
+    st[:, 12:16] = q90
+    pc_w = np.array(
+        [
+            [[0.1, 0.8, 0.3], [0.1, -0.2, 0.3]],
+            [[0.0, 1.0, 0.0], [1.0, 0.0, 0.0]],
+        ],
+        dtype=np.float32,
+    )
+    pc_h_np = envs_ms.world_points_to_tcp_frame(pc_w, st)
+    assert np.allclose(pc_h_np[0, 0], [1.0, 0.0, 0.0], atol=1e-5)
+    assert np.allclose(pc_h_np[0, 1], [0.0, 0.0, 0.0], atol=1e-5)
+    assert np.allclose(pc_h_np[1, 0], [1.0, 0.0, 0.0], atol=1e-5)
+    assert np.allclose(pc_h_np[1, 1], [0.0, -1.0, 0.0], atol=1e-5)
+
+    # Torch/numpy parity on (B, T, N, 3)
+    pc_t = torch.from_numpy(pc_w).unsqueeze(0)  # (1, 2, 2, 3)
+    st_t = torch.from_numpy(st).unsqueeze(0)    # (1, 2, 16)
+    pc_h_t = envs_ms.world_points_to_tcp_frame(pc_t, st_t)
+    assert isinstance(pc_h_t, torch.Tensor)
+    assert np.allclose(pc_h_t.numpy()[0], pc_h_np, atol=1e-6)
+
+    # Sampler-independent hand-frame bounding box encloses all world points in [lo, hi]
+    lo = np.array([-0.35, -0.45, 0.003], dtype=np.float32)
+    hi = np.array([0.35, 0.55, 0.45], dtype=np.float32)
+    M = 20
+    rand_st = np.zeros((M, 16), dtype=np.float32)
+    rand_st[:, 9:12] = rng.uniform(-0.2, 0.2, size=(M, 3)).astype(np.float32)
+    q_raw = rng.normal(size=(M, 4)).astype(np.float32)
+    rand_st[:, 12:16] = q_raw / np.linalg.norm(q_raw, axis=-1, keepdims=True)
+    h_min, h_max = envs_ms.compute_hand_frame_pc_bounds(lo, hi, rand_st)
+    pts_w = rng.uniform(lo, hi, size=(M, 64, 3)).astype(np.float32)
+    pts_h = envs_ms.world_points_to_tcp_frame(pts_w, rand_st)
+    assert np.all(pts_h >= h_min[None, None, :] - 1e-5)
+    assert np.all(pts_h <= h_max[None, None, :] + 1e-5)
+
+    # AttentionExtractor forward shape, grad flow, and point-density sensitivity
+    torch.manual_seed(0)
+    ext = s3.PointCloudAttentionExtractor(in_channels=3, out_channels=128, hidden_dim=256, num_heads=4)
+    p_base = torch.randn(1, 32, 3)
+    p_dup = torch.cat([p_base, p_base[:, :1, :].repeat(1, 32, 1)], dim=1)
+    y_base = ext(p_base)
+    y_dup = ext(p_dup)
+    assert y_base.shape == (1, 128) and y_dup.shape == (1, 128)
+    # Unlike global max-pool, softmax attention MUST respond to point density
+    assert float((y_base - y_dup).abs().max().item()) > 1e-3
+    y_base.sum().backward()
+    assert ext.queries.grad is not None and float(ext.queries.grad.abs().sum().item()) > 0.0

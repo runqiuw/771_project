@@ -35,11 +35,20 @@ TRAIN_LOCAL="/content/g2b_train"
 TRAIN_SEED="${TRAIN_SEED:-42}"
 MAX_STEPS="${MAX_STEPS:-60000}"
 SAVE_EVERY="${SAVE_EVERY:-20000}"
+VAL_EVERY="${VAL_EVERY:-2000}"
 BATCH_SIZE="${BATCH_SIZE:-128}"
+ENCODER_OUTPUT_DIM="${ENCODER_OUTPUT_DIM:-64}"
+PC_FRAME="${PC_FRAME:-world}"
+PC_EXTRACTOR="${PC_EXTRACTOR:-pointnet}"
+RUN_TAG="${RUN_TAG:-}"
 TRAIN_NUM_WORKERS="${TRAIN_NUM_WORKERS:-2}"
 TRAIN_MAX_PARALLEL="${TRAIN_MAX_PARALLEL:-2}"
 EVAL_NUM_EPISODES="${EVAL_NUM_EPISODES:-100}"
 EVAL_NUM_SHARDS="${EVAL_NUM_SHARDS:-4}"
+EVAL_CKPT_NAME="${EVAL_CKPT_NAME:-ckpt_final.pt}"
+EVAL_EXEC_STEPS="${EVAL_EXEC_STEPS:-}"
+RUN_PREFIX="dp3_2mm${RUN_TAG:+_${RUN_TAG}}"
+EVAL_PREFIX="eval_2mm${RUN_TAG:+_${RUN_TAG}}"
 
 nvidia-smi
 
@@ -151,8 +160,8 @@ if [ "${STAGE}" = "train" ] || [ "${STAGE}" = "all" ]; then
 
     for ((j = w; j < w + TRAIN_MAX_PARALLEL && j < TOTAL_M; j++)); do
       m="${METHOD_ARR[$j]}"
-      OUT_RUN="${TRAIN_LOCAL}/dp3_2mm_${m}_s${TRAIN_SEED}"
-      SYNC_RUN="${G2B_DRIVE}/runs/dp3_2mm_${m}_s${TRAIN_SEED}"
+      OUT_RUN="${TRAIN_LOCAL}/${RUN_PREFIX}_${m}_s${TRAIN_SEED}"
+      SYNC_RUN="${G2B_DRIVE}/runs/${RUN_PREFIX}_${m}_s${TRAIN_SEED}"
       LOG_FILE="${OUT_RUN}/stdout.log"
       mkdir -p "${OUT_RUN}" "${SYNC_RUN}"
 
@@ -174,7 +183,7 @@ if [ "${STAGE}" = "train" ] || [ "${STAGE}" = "all" ]; then
         RESUME_FLAG=(--resume "${OUT_RUN}/resume_latest.pt")
       fi
 
-      echo "[Step 3] Launching ${m} (out=${OUT_RUN}, sync=${SYNC_RUN}, resume=${RESUME_FLAG[*]:-NONE}) -> ${LOG_FILE}"
+      echo "[Step 3] Launching ${m} (frame=${PC_FRAME}, ext=${PC_EXTRACTOR}, dim=${ENCODER_OUTPUT_DIM}, out=${OUT_RUN}, resume=${RESUME_FLAG[*]:-NONE}) -> ${LOG_FILE}"
       "${VENV}/bin/python" "${CODE_LOCAL}/step3_train_dp3_g2b.py" \
         --dp3-repo "${DP3_REPO}" \
         --zarr-path "${ZARR_LOCAL}/${ENV_ID}_${m}_n1024.zarr" \
@@ -184,8 +193,12 @@ if [ "${STAGE}" = "train" ] || [ "${STAGE}" = "all" ]; then
         --seed "${TRAIN_SEED}" \
         --batch-size "${BATCH_SIZE}" \
         --num-workers "${TRAIN_NUM_WORKERS}" \
+        --encoder-output-dim "${ENCODER_OUTPUT_DIM}" \
+        --pc-frame "${PC_FRAME}" \
+        --pc-extractor "${PC_EXTRACTOR}" \
         --max-steps "${MAX_STEPS}" \
         --save-every-steps "${SAVE_EVERY}" \
+        --val-every-steps "${VAL_EVERY}" \
         --out-dir "${OUT_RUN}" \
         --sync-dir "${SYNC_RUN}" \
         "${RESUME_FLAG[@]}" > "${LOG_FILE}" 2>&1 &
@@ -231,15 +244,19 @@ if [ "${STAGE}" = "eval" ] || [ "${STAGE}" = "all" ]; then
   mkdir -p "${G2B_DRIVE}/eval"
 
   IFS=',' read -ra METHOD_ARR <<< "${METHODS}"
+  EVAL_EXTRA=""
+  if [ -n "${EVAL_EXEC_STEPS}" ]; then
+    EVAL_EXTRA="--exec-steps ${EVAL_EXEC_STEPS}"
+  fi
   for m in "${METHOD_ARR[@]}"; do
-    CKPT_LOCAL="${TRAIN_LOCAL}/dp3_2mm_${m}_s${TRAIN_SEED}/ckpt_final.pt"
-    CKPT_DRIVE="${G2B_DRIVE}/runs/dp3_2mm_${m}_s${TRAIN_SEED}/ckpt_final.pt"
+    CKPT_LOCAL="${TRAIN_LOCAL}/${RUN_PREFIX}_${m}_s${TRAIN_SEED}/${EVAL_CKPT_NAME}"
+    CKPT_DRIVE="${G2B_DRIVE}/runs/${RUN_PREFIX}_${m}_s${TRAIN_SEED}/${EVAL_CKPT_NAME}"
     if [ -f "${CKPT_LOCAL}" ]; then
       CKPT_PATH="${CKPT_LOCAL}"
     else
       CKPT_PATH="${CKPT_DRIVE}"
     fi
-    OUT_EVAL="${G2B_DRIVE}/eval/eval_2mm_${m}_s${TRAIN_SEED}.json"
+    OUT_EVAL="${G2B_DRIVE}/eval/${EVAL_PREFIX}_${m}_s${TRAIN_SEED}.json"
     PYTHON_BIN="${VENV}/bin/python" \
     CODE_DIR="${CODE_LOCAL}" \
     DP3_REPO="${DP3_REPO}" \
@@ -249,14 +266,15 @@ if [ "${STAGE}" = "eval" ] || [ "${STAGE}" = "all" ]; then
     NUM_EPISODES="${EVAL_NUM_EPISODES}" \
     NUM_SHARDS="${EVAL_NUM_SHARDS}" \
     SIM_BACKEND="physx_cpu" \
+    EXTRA_ARGS="${EVAL_EXTRA}" \
       bash "${CODE_LOCAL}/run_step4_sharded.sh"
   done
 
-  if [ -f "${G2B_DRIVE}/eval/eval_2mm_lod_s${TRAIN_SEED}.json" ] && [ -f "${G2B_DRIVE}/eval/eval_2mm_fps_s${TRAIN_SEED}.json" ]; then
+  if [ -f "${G2B_DRIVE}/eval/${EVAL_PREFIX}_lod_s${TRAIN_SEED}.json" ] && [ -f "${G2B_DRIVE}/eval/${EVAL_PREFIX}_fps_s${TRAIN_SEED}.json" ]; then
     "${VENV}/bin/python" "${CODE_LOCAL}/step4_eval_dp3_g2b.py" \
-      --compare-a "${G2B_DRIVE}/eval/eval_2mm_lod_s${TRAIN_SEED}.json" \
-      --compare-b "${G2B_DRIVE}/eval/eval_2mm_fps_s${TRAIN_SEED}.json" \
-      --out-json "${G2B_DRIVE}/eval/paired_compare_lod_vs_fps_s${TRAIN_SEED}.json"
+      --compare-a "${G2B_DRIVE}/eval/${EVAL_PREFIX}_lod_s${TRAIN_SEED}.json" \
+      --compare-b "${G2B_DRIVE}/eval/${EVAL_PREFIX}_fps_s${TRAIN_SEED}.json" \
+      --out-json "${G2B_DRIVE}/eval/paired_compare${RUN_TAG:+_${RUN_TAG}}_lod_vs_fps_s${TRAIN_SEED}.json"
   fi
 fi
 

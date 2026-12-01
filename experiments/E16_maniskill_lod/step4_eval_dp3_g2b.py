@@ -270,6 +270,8 @@ def resolve_and_verify_eval_config(
         "n_action_steps": n_action_steps,
         "exec_steps": eff_exec_steps,
         "encoder_output_dim": int(ckpt_cfg["encoder_output_dim"]),
+        "pc_frame": str(ckpt_cfg.get("pc_frame", "world")),
+        "pc_extractor": str(ckpt_cfg.get("pc_extractor", "pointnet")),
         "is_cross_eval": bool(mismatches),
         "cross_eval_overrides": mismatches,
     }
@@ -347,6 +349,8 @@ _SHARD_INVARIANT_KEYS: Tuple[str, ...] = (
     "n_obs_steps",
     "n_action_steps",
     "exec_steps",
+    "pc_frame",
+    "pc_extractor",
     "is_cross_eval",
     "cross_eval_overrides",
     "init_manifest",
@@ -427,6 +431,8 @@ def merge_eval_shards(shard_payloads: Sequence[Dict[str, Any]]) -> Dict[str, Any
         "n_obs_steps": ref.get("n_obs_steps"),
         "n_action_steps": ref.get("n_action_steps"),
         "exec_steps": ref.get("exec_steps"),
+        "pc_frame": ref.get("pc_frame", "world"),
+        "pc_extractor": ref.get("pc_extractor", "pointnet"),
         "is_cross_eval": ref["is_cross_eval"],
         "cross_eval_overrides": ref["cross_eval_overrides"],
         "init_manifest": ref["init_manifest"],
@@ -603,6 +609,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     n_obs_steps = ecfg["n_obs_steps"]
     n_action_steps = ecfg["n_action_steps"]
     exec_steps = ecfg["exec_steps"]
+    pc_frame = ecfg["pc_frame"]
+    pc_extractor = ecfg["pc_extractor"]
     crop_bounds = ecfg["crop_bounds"]
     lod_frac = ecfg["lod_frac"]
     need_part_masks = sampler in ("lod", "lod_ctrl")
@@ -615,6 +623,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         n_obs_steps=n_obs_steps,
         n_action_steps=n_action_steps,
         encoder_output_dim=ecfg["encoder_output_dim"],
+        pc_extractor=pc_extractor,
     )
     sd_key = "policy_state_dict" if args.use_non_ema else "ema_state_dict"
     policy.load_state_dict(ckpt[sd_key])
@@ -793,6 +802,8 @@ def main(argv: Optional[List[str]] = None) -> None:
             while step < args.max_steps:
                 pc_batch = np.stack([np.stack(list(pc_hist[i]), axis=0) for i in range(batch_envs)], axis=0)
                 st_batch = np.stack([np.stack(list(st_hist[i]), axis=0) for i in range(batch_envs)], axis=0)
+                if pc_frame == "hand":
+                    pc_batch = envs_ms.world_points_to_tcp_frame(pc_batch, st_batch)
                 obs_dict = {
                     "point_cloud": torch.from_numpy(pc_batch).to(device=device, dtype=torch.float32),
                     "agent_pos": torch.from_numpy(st_batch).to(device=device, dtype=torch.float32),
@@ -915,6 +926,8 @@ def main(argv: Optional[List[str]] = None) -> None:
         "n_obs_steps": n_obs_steps,
         "n_action_steps": n_action_steps,
         "exec_steps": exec_steps,
+        "pc_frame": pc_frame,
+        "pc_extractor": pc_extractor,
         "is_cross_eval": ecfg["is_cross_eval"],
         "cross_eval_overrides": ecfg["cross_eval_overrides"],
         "init_manifest": args.init_manifest,

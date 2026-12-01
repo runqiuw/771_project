@@ -40,7 +40,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader
+import torch.nn as nn
+import torch.nn.functional as F
+from torch.utils.data import DataLoader, Dataset
 
 try:
     from omegaconf import DictConfig, OmegaConf
@@ -375,15 +377,104 @@ def verify_dataset_artifacts(
     }
 
 
-def build_shared_normalizer(shared_norm_npz: str):
+class PointCloudAttentionExtractor(nn.Module):
+    """Adapt3R multi-head attention pooling point-cloud extractor (pre-authorized single-module swap).
+
+    Drop-in replacement for official DP3's ``PointNetEncoderXYZ`` (``(B, N, 3) -> (B, out_channels)``).
+    Unlike global max-pooling, softmax attention over learnable slot queries is explicitly sensitive
+    to point density and preserves multi-part spatial relationships (e.g. peg tip vs hole rim).
+    """
+
+    def __init__(
+        self,
+        in_channels: int = 3,
+        out_channels: int = 128,
+        hidden_dim: int = 256,
+        num_heads: int = 4,
+        use_layernorm: bool = True,
+        final_norm: str = "layernorm",
+    ) -> None:
+        super().__init__()
+        self.in_channels = int(in_channels)
+        self.out_channels = int(out_channels)
+        self.hidden_dim = int(hidden_dim)
+        self.num_heads = int(num_heads)
+        self.queries = nn.Parameter(torch.randn(self.num_heads, self.hidden_dim) * 0.02)
+
+        def _make_branch() -> nn.Sequential:
+            norm = (lambda: nn.LayerNorm(self.hidden_dim)) if use_layernorm else (lambda: nn.Identity())
+            return nn.Sequential(
+                nn.Linear(self.in_channels, self.hidden_dim),
+                norm(),
+                nn.ReLU(),
+                nn.Linear(self.hidden_dim, self.hidden_dim),
+                norm(),
+                nn.ReLU(),
+                nn.Linear(self.hidden_dim, self.hidden_dim),
+                norm(),
+                nn.ReLU(),
+                nn.Linear(self.hidden_dim, self.hidden_dim),
+            )
+
+        self.K_mlp = _make_branch()
+        self.V_mlp = _make_branch()
+        if final_norm == "layernorm":
+            self.final_projection = nn.Sequential(
+                nn.Linear(self.hidden_dim * self.num_heads, self.out_channels),
+                nn.LayerNorm(self.out_channels),
+            )
+        elif final_norm == "none":
+            self.final_projection = nn.Linear(self.hidden_dim * self.num_heads, self.out_channels)
+        else:
+            raise ValueError(f"Unsupported final_norm={final_norm!r}")
+
+    def forward(self, pc: torch.Tensor) -> torch.Tensor:
+        B = pc.shape[0]
+        K = self.K_mlp(pc)  # (B, N, hidden_dim)
+        V = self.V_mlp(pc)  # (B, N, hidden_dim)
+        Q = self.queries.unsqueeze(0).expand(B, -1, -1)  # (B, num_heads, hidden_dim)
+        attn = F.scaled_dot_product_attention(Q, K, V, dropout_p=0.0, is_causal=False)
+        x = attn.reshape(B, self.num_heads * self.hidden_dim)
+        return self.final_projection(x)
+
+
+class _HandFrameDatasetWrapper(Dataset):
+    """On-the-fly world -> TCP/hand-frame point-cloud transform wrapper (zero Zarr edits)."""
+
+    def __init__(self, base_dataset: Dataset) -> None:
+        self.base = base_dataset
+
+    def __len__(self) -> int:
+        return len(self.base)
+
+    def __getitem__(self, idx: int) -> Dict[str, Any]:
+        item = self.base[idx]
+        pc_h = envs_ms.world_points_to_tcp_frame(item["obs"]["point_cloud"], item["obs"]["agent_pos"])
+        return {
+            "obs": {
+                "point_cloud": pc_h,
+                "agent_pos": item["obs"]["agent_pos"],
+            },
+            "action": item["action"],
+        }
+
+
+def build_shared_normalizer(
+    shared_norm_npz: str,
+    pc_minmax_override: Optional[Tuple[np.ndarray, np.ndarray]] = None,
+):
     """Build official DP3 LinearNormalizer (mode='limits') from pre-sampling train-only min/max."""
     from diffusion_policy_3d.model.common.normalizer import LinearNormalizer
 
     stats = np.load(shared_norm_npz)
     data = {}
     for key in ("point_cloud", "agent_pos", "action"):
-        mn = stats[f"{key}_min"].astype(np.float32)
-        mx = stats[f"{key}_max"].astype(np.float32)
+        if key == "point_cloud" and pc_minmax_override is not None:
+            mn = np.asarray(pc_minmax_override[0], dtype=np.float32).reshape(-1)
+            mx = np.asarray(pc_minmax_override[1], dtype=np.float32).reshape(-1)
+        else:
+            mn = stats[f"{key}_min"].astype(np.float32)
+            mx = stats[f"{key}_max"].astype(np.float32)
         # Passing a (2, D) [min, max] matrix to mode='limits' yields the exact
         # identical scale/offset as fitting over the entire pre-sampling train split.
         data[key] = np.stack([mn, mx], axis=0)
@@ -401,8 +492,11 @@ def build_official_dp3_policy(
     n_action_steps: int = 8,
     encoder_output_dim: int = 64,
     num_inference_steps: int = 10,
+    pc_extractor: str = "pointnet",
 ):
-    """Instantiate official unmodified DP3 matching diffusion_policy_3d/config/dp3.yaml."""
+    """Instantiate official DP3 (optionally swapping only obs_encoder.extractor -> AttentionExtractor)."""
+    if pc_extractor not in ("pointnet", "attention"):
+        raise ValueError(f"Unsupported pc_extractor={pc_extractor!r}; expected 'pointnet' or 'attention'")
     validate_horizon_and_budget(
         horizon=horizon,
         n_obs_steps=n_obs_steps,
@@ -455,6 +549,15 @@ def build_official_dp3_policy(
         pointnet_type="pointnet",
         pointcloud_encoder_cfg=pc_enc_cfg,
     )
+    if pc_extractor == "attention":
+        policy.obs_encoder.extractor = PointCloudAttentionExtractor(
+            in_channels=3,
+            out_channels=int(encoder_output_dim),
+            hidden_dim=256,
+            num_heads=4,
+            use_layernorm=True,
+            final_norm="layernorm",
+        )
     return policy
 
 
@@ -532,6 +635,20 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     p.add_argument("--n-obs-steps", type=int, default=2)
     p.add_argument("--n-action-steps", type=int, default=8)
     p.add_argument("--encoder-output-dim", type=int, default=64)
+    p.add_argument(
+        "--pc-frame",
+        type=str,
+        default="world",
+        choices=["world", "hand"],
+        help="Point-cloud coordinate frame: 'world' (default) or 'hand' (TCP-centric via agent_pos[9:16])",
+    )
+    p.add_argument(
+        "--pc-extractor",
+        type=str,
+        default="pointnet",
+        choices=["pointnet", "attention"],
+        help="Point-cloud extractor: 'pointnet' (official DP3 max-pool) or 'attention' (Adapt3R AttentionExtractor)",
+    )
     p.add_argument("--save-every-steps", type=int, default=20000, help="Save numbered checkpoints at multiples of this step")
     p.add_argument("--resume-save-every-steps", type=int, default=2000, help="Update resume_latest.pt periodically")
     p.add_argument("--stop-after-steps", type=int, default=0, help="Optional: stop early after N steps in this process (saves resume_latest.pt; for interrupt/resume tests)")
@@ -648,10 +765,40 @@ def main(argv: Optional[List[str]] = None) -> None:
         n_obs_steps=args.n_obs_steps,
         n_action_steps=args.n_action_steps,
         encoder_output_dim=args.encoder_output_dim,
+        pc_extractor=args.pc_extractor,
     )
-    shared_norm = build_shared_normalizer(args.shared_norm)
+
+    pc_minmax_override: Optional[Tuple[np.ndarray, np.ndarray]] = None
+    if args.pc_frame == "hand":
+        norm_npz = np.load(args.shared_norm)
+        ep_ends = np.asarray(dataset.replay_buffer.episode_ends[:], dtype=np.int64)
+        all_states = np.asarray(dataset.replay_buffer["state"][:], dtype=np.float32)
+        train_state_slices = [
+            all_states[(0 if i == 0 else int(ep_ends[i - 1])) : int(ep_ends[i])]
+            for i in art["train_indices"]
+        ]
+        train_states = np.concatenate(train_state_slices, axis=0)
+        pc_minmax_override = envs_ms.compute_hand_frame_pc_bounds(
+            norm_npz["point_cloud_min"],
+            norm_npz["point_cloud_max"],
+            train_states,
+        )
+        print(
+            f"[Step 3] Hand-frame shared PC bounds (train-only, sampler-independent): "
+            f"min={np.round(pc_minmax_override[0], 4).tolist()}, max={np.round(pc_minmax_override[1], 4).tolist()}",
+            flush=True,
+        )
+
+    shared_norm = build_shared_normalizer(args.shared_norm, pc_minmax_override=pc_minmax_override)
     policy.set_normalizer(shared_norm)
     policy.to(device)
+
+    train_ds: Dataset = _HandFrameDatasetWrapper(dataset) if args.pc_frame == "hand" else dataset
+    val_ds: Optional[Dataset] = (
+        (_HandFrameDatasetWrapper(val_dataset) if args.pc_frame == "hand" else val_dataset)
+        if val_dataset is not None
+        else None
+    )
 
     ema_model = copy.deepcopy(policy)
     ema_model.to(device)
@@ -666,22 +813,22 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     pin_mem = device.type == "cuda"
     train_loader = DataLoader(
-        dataset,
+        train_ds,
         batch_size=args.batch_size,
         shuffle=True,
         num_workers=args.num_workers,
         pin_memory=pin_mem,
-        drop_last=len(dataset) >= args.batch_size,
+        drop_last=len(train_ds) >= args.batch_size,
     )
     val_loader = (
         DataLoader(
-            val_dataset,
+            val_ds,
             batch_size=args.batch_size,
             shuffle=False,
             num_workers=max(1, args.num_workers // 2) if args.num_workers > 0 else 0,
             pin_memory=pin_mem,
         )
-        if val_dataset is not None
+        if val_ds is not None
         else None
     )
 
@@ -734,6 +881,13 @@ def main(argv: Optional[List[str]] = None) -> None:
         "n_obs_steps": args.n_obs_steps,
         "n_action_steps": args.n_action_steps,
         "encoder_output_dim": args.encoder_output_dim,
+        "pc_frame": args.pc_frame,
+        "pc_extractor": args.pc_extractor,
+        "hand_pc_minmax": (
+            [pc_minmax_override[0].tolist(), pc_minmax_override[1].tolist()]
+            if pc_minmax_override is not None
+            else None
+        ),
         "batch_size": args.batch_size,
         "lr": args.lr,
         "weight_decay": args.weight_decay,
@@ -855,6 +1009,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     t_win = time.perf_counter()
     steps_this_run = 0
     stopped_early = False
+    best_val_loss = float("inf")
+    best_val_step = -1
 
     while global_step < total_steps and (max_epochs is None or epoch < max_epochs) and not stopped_early:
         epoch += 1
@@ -893,6 +1049,11 @@ def main(argv: Optional[List[str]] = None) -> None:
                 t_win = time.perf_counter()
 
                 val_loss = _run_val() if need_val else None
+                if val_loss is not None and val_loss < best_val_loss:
+                    best_val_loss = val_loss
+                    best_val_step = global_step
+                    if global_step > 1:
+                        _save_ckpt("ckpt_best_val.pt", include_resume_state=False)
                 vram_gb = (
                     round(torch.cuda.max_memory_allocated(device) / (1024**3), 2)
                     if device.type == "cuda"

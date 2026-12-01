@@ -931,3 +931,95 @@ def reset_env_from_manifest_batch(
                 f"max diffs={diffs} (atol={atol})"
             )
     return all_diffs
+
+
+# ---------------------------------------------------------------------------
+# Pure TCP / hand-frame point-cloud transform (shared identically by S3 & S4)
+# ---------------------------------------------------------------------------
+
+def quat_wxyz_to_rotmat(quat_wxyz: np.ndarray) -> np.ndarray:
+    """Convert unit quaternion(s) [..., 4] in wxyz order to rotation matrix [..., 3, 3]."""
+    q = np.asarray(quat_wxyz, dtype=np.float64)
+    norm = np.linalg.norm(q, axis=-1, keepdims=True)
+    q = q / np.maximum(norm, 1e-12)
+    w, x, y, z = q[..., 0], q[..., 1], q[..., 2], q[..., 3]
+    xx, yy, zz = x * x, y * y, z * z
+    xy, xz, yz = x * y, x * z, y * z
+    wx, wy, wz = w * x, w * y, w * z
+    R = np.empty(q.shape[:-1] + (3, 3), dtype=np.float32)
+    R[..., 0, 0] = 1.0 - 2.0 * (yy + zz)
+    R[..., 0, 1] = 2.0 * (xy - wz)
+    R[..., 0, 2] = 2.0 * (xz + wy)
+    R[..., 1, 0] = 2.0 * (xy + wz)
+    R[..., 1, 1] = 1.0 - 2.0 * (xx + zz)
+    R[..., 1, 2] = 2.0 * (yz - wx)
+    R[..., 2, 0] = 2.0 * (xz - wy)
+    R[..., 2, 1] = 2.0 * (yz + wx)
+    R[..., 2, 2] = 1.0 - 2.0 * (xx + yy)
+    return R
+
+
+def world_points_to_tcp_frame(pc_world, agent_pos):
+    """Transform world XYZ point cloud [..., N, 3] into TCP/hand frame using agent_pos[..., 9:16].
+
+    ``agent_pos[..., 9:12]`` is TCP position ``t_tcp`` (m) and ``agent_pos[..., 12:16]``
+    is TCP quaternion ``q_tcp`` in SAPIEN ``wxyz`` order. Computes ``(p - t_tcp) @ R_tcp``
+    (equivalent to ``R_tcp^T (p - t_tcp)``), preserving torch.Tensor or np.ndarray type.
+    """
+    is_torch = isinstance(pc_world, torch.Tensor)
+    if is_torch:
+        pc_np = pc_world.detach().cpu().numpy().astype(np.float32, copy=False)
+    else:
+        pc_np = np.asarray(pc_world, dtype=np.float32)
+    if isinstance(agent_pos, torch.Tensor):
+        st_np = agent_pos.detach().cpu().numpy().astype(np.float32, copy=False)
+    else:
+        st_np = np.asarray(agent_pos, dtype=np.float32)
+
+    if pc_np.ndim < 2 or pc_np.shape[-1] != 3:
+        raise ValueError(f"pc_world must have shape [..., N, 3], got {pc_np.shape}")
+    if st_np.shape[-1] < 16 or st_np.shape[:-1] != pc_np.shape[:-2]:
+        raise ValueError(
+            f"agent_pos shape {st_np.shape} incompatible with pc_world shape {pc_np.shape}"
+        )
+
+    t_tcp = st_np[..., 9:12]
+    q_tcp = st_np[..., 12:16]
+    R_tcp = quat_wxyz_to_rotmat(q_tcp)  # [..., 3, 3]
+    diff = pc_np - t_tcp[..., None, :]
+    pc_hand = np.einsum("...ni,...ij->...nj", diff, R_tcp).astype(np.float32, copy=False)
+
+    if is_torch:
+        return torch.from_numpy(pc_hand).to(device=pc_world.device, dtype=pc_world.dtype)
+    return pc_hand
+
+
+def compute_hand_frame_pc_bounds(
+    world_pc_min: np.ndarray,
+    world_pc_max: np.ndarray,
+    train_agent_pos: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Compute exact sampler-independent train-only [min, max] in TCP/hand frame.
+
+    Transforms the 8 corners of the pre-sampling world bounding box into every training
+    TCP pose so all samplers (FPS, Uniform, LoD, LoD-ctrl) share the exact same
+    hand-frame LinearNormalizer bounds without per-sampler drift.
+    """
+    lo = np.asarray(world_pc_min, dtype=np.float32).reshape(3)
+    hi = np.asarray(world_pc_max, dtype=np.float32).reshape(3)
+    st = np.asarray(train_agent_pos, dtype=np.float32).reshape(-1, train_agent_pos.shape[-1])
+    if len(st) == 0:
+        raise ValueError("train_agent_pos must be non-empty")
+
+    corners = np.array(
+        [[x, y, z] for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])],
+        dtype=np.float32,
+    )  # (8, 3)
+    t_tcp = st[:, 9:12]  # (M, 3)
+    R_tcp = quat_wxyz_to_rotmat(st[:, 12:16])  # (M, 3, 3)
+    # Broadcast: (M, 8, 3)
+    diff = corners[None, :, :] - t_tcp[:, None, :]
+    hand_corners = np.einsum("mni,mij->mnj", diff, R_tcp)
+    h_min = hand_corners.min(axis=(0, 1)).astype(np.float32)
+    h_max = hand_corners.max(axis=(0, 1)).astype(np.float32)
+    return h_min, h_max
