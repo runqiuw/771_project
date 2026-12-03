@@ -36,6 +36,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, DDA_DIR)
 
 import token_budget
+import vlm_tracker
 
 # On Colab H100 (CUDA 12.x + PyTorch 2.x, where data.dgl.ai is unreachable),
 # stub dgl.geometry with our bit-for-bit verified PyTorch float64 GPU FPS.
@@ -65,6 +66,8 @@ class E16KeyframeDataset(Dataset):
         num_history: int = 3,
         training: bool = True,
         image_rescale=(0.75, 1.25),
+        split_name: str = "train",
+        vlm_cache_data: dict | None = None,
     ):
         self.training = training
         self.num_history = num_history
@@ -79,21 +82,43 @@ class E16KeyframeDataset(Dataset):
             with open(fp, "rb") as f:
                 ep = pickle.loads(blosc.decompress(f.read()))
             T = ep["rgbs"].shape[0]
-            curr = ep["curr_grippers"]  # (T, 8)
+            curr = ep["curr_grippers"]  # (T, 8) raw observed [x,y,z,qx,qy,qz,qw,open]
             tgt = ep["target_actions"]  # (T, 8)
+            ep_idx = int(ep.get("episode", int(Path(fp).stem.replace("ep", ""))))
+            var = int(ep["variation"])
+
+            # Strictly causal per-episode VLM rigid ring tracking from observed curr_grippers prefix
+            # BEFORE any shuffling (NEVER touches target_actions or oracle crit_boxes!)
+            tracked = None
+            if vlm_cache_data is not None:
+                s0_ring, s0_pil, _ = vlm_tracker.get_vlm_scene_boxes(
+                    vlm_cache_data, split_name, ep_idx, expected_variation=var
+                )
+                tracked = vlm_tracker.track_vlm_episode(s0_ring, s0_pil, curr)
+
             for t in range(T):
                 hist_idx = [max(0, t - (num_history - 1 - k)) for k in range(num_history)]
+                stage_flag = int(0 if float(curr[t, 7]) >= 0.5 else 1)
                 self.samples.append({
+                    "episode": ep_idx,
+                    "frame_idx": t,
                     "rgb": ep["rgbs"][t],                        # (4, 3, 256, 256) uint8
                     "pcd": ep["pcds"][t],                        # (4, 3, 256, 256) float32
                     "curr_gripper": curr[hist_idx].copy(),       # (3, 8) float32
                     "target_action": tgt[t : t + 1].copy(),      # (1, 8) float32
-                    "variation": int(ep["variation"]),
+                    "variation": var,
                     "crit_boxes": ep["crit_boxes"][t],
                     "ctrl_boxes": ep["ctrl_boxes"][t],
                     "ctrlbig_boxes": ep["ctrlbig_boxes"][t],
+                    "vlm_ring_box": tracked[t]["ring_box"] if tracked is not None else None,
+                    "vlm_pillar_box": tracked[t]["pillar_box"] if tracked is not None else None,
+                    "stage_flag": tracked[t]["stage_flag"] if tracked is not None else stage_flag,
                 })
-        print(f"[DATA] {split_dir}: {len(files)} episodes -> {len(self.samples)} keyframes", flush=True)
+        print(
+            f"[DATA] {split_dir} ({split_name}): {len(files)} episodes -> {len(self.samples)} keyframes "
+            f"(vlm_cache={'ON' if vlm_cache_data is not None else 'OFF'})",
+            flush=True,
+        )
 
     def __len__(self):
         return len(self.samples)
@@ -120,10 +145,14 @@ class E16KeyframeDataset(Dataset):
             "crit_boxes": s["crit_boxes"],
             "ctrl_boxes": s["ctrl_boxes"],
             "ctrlbig_boxes": s["ctrlbig_boxes"],
+            "vlm_ring_box": s["vlm_ring_box"],
+            "vlm_pillar_box": s["vlm_pillar_box"],
+            "stage_flag": s["stage_flag"],
         }
 
 
 def collate_e16(batch):
+    has_vlm = batch[0]["vlm_ring_box"] is not None
     return {
         "rgb": torch.stack([b["rgb"] for b in batch], dim=0),
         "pcd": torch.stack([b["pcd"] for b in batch], dim=0),
@@ -133,6 +162,9 @@ def collate_e16(batch):
         "crit_boxes": [b["crit_boxes"] for b in batch],
         "ctrl_boxes": [b["ctrl_boxes"] for b in batch],
         "ctrlbig_boxes": [b["ctrlbig_boxes"] for b in batch],
+        "vlm_ring_boxes": [b["vlm_ring_box"] for b in batch] if has_vlm else [],
+        "vlm_pillar_boxes": [b["vlm_pillar_box"] for b in batch] if has_vlm else [],
+        "stage_flags": [b["stage_flag"] for b in batch],
     }
 
 
@@ -170,14 +202,18 @@ def evaluate_val_loss(model, val_loader, cond: str, crit_cap: float, bypass_fps:
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
 
+    is_v2 = token_budget.is_v2_cond(cond)
     for r in range(repeats):
         for i, batch in enumerate(val_loader):
             B = batch["rgb"].shape[0]
             token_budget.STATE.update(
                 cond=cond,
                 crit=batch["crit_boxes"],
-                ctrl=batch["ctrl_boxes"],
-                ctrlbig=batch["ctrlbig_boxes"],
+                ctrl=[] if is_v2 else batch["ctrl_boxes"],
+                ctrlbig=[] if is_v2 else batch["ctrlbig_boxes"],
+                vlm_ring=batch["vlm_ring_boxes"] if is_v2 else [],
+                vlm_pillar=batch["vlm_pillar_boxes"] if is_v2 else [],
+                stage_flags=batch["stage_flags"] if is_v2 else None,
                 crit_cap=crit_cap,
                 bypass_fps=bypass_fps,
                 seed=10000 * (r + 1) + i,
@@ -206,10 +242,11 @@ def evaluate_val_loss(model, val_loader, cond: str, crit_cap: float, bypass_fps:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cond", required=True, help="dense | uniform_1024 | lod_1024 | lodctrl_1024 | lodctrlbig_1024")
+    ap.add_argument("--cond", required=True, help="v1: dense|uniform_N|lod_N|... ; v2: feat_fps_204|vlm_lod_fixed_204|vlm_lod_stage_204")
     ap.add_argument("--data-dir", required=True, help="dir containing train/, val/, instructions_insert_onto_square_peg.pkl")
     ap.add_argument("--init-ckpt", required=True, help="path to official diffuser_actor_peract.pth")
     ap.add_argument("--out-dir", required=True, help="output dir (e.g. Google Drive folder)")
+    ap.add_argument("--vlm-cache", default=None, help="frozen vlm_grounding_cache.json (required for vlm_lod_*)")
     ap.add_argument("--bounds-file", default=os.path.join(DDA_DIR, "tasks", "18_peract_tasks_location_bounds.json"))
     ap.add_argument("--task", default="insert_onto_square_peg")
     ap.add_argument("--quaternion-format", default="wxyz")
@@ -231,6 +268,20 @@ def main():
     args = ap.parse_args()
 
     assert args.quaternion_format == "wxyz", "Official diffuser_actor_peract.pth MUST be fine-tuned with wxyz!"
+    kind, _ = token_budget.parse_cond(args.cond)
+    is_v2 = token_budget.is_v2_cond(args.cond)
+    if is_v2:
+        assert args.bypass_fps, f"E16 v2 cond={args.cond!r} requires --bypass-fps!"
+
+    vlm_cache_data = None
+    vlm_cache_sha256 = None
+    if kind in ("vlm_lod_fixed", "vlm_lod_stage"):
+        assert args.vlm_cache and os.path.isfile(args.vlm_cache), (
+            f"cond={args.cond!r} requires --vlm-cache pointing to frozen vlm_grounding_cache.json!"
+        )
+        vlm_cache_data, vlm_cache_sha256 = vlm_tracker.load_vlm_cache(args.vlm_cache)
+        print(f"[VLM-CACHE] Loaded {args.vlm_cache} (sha256={vlm_cache_sha256})", flush=True)
+
     os.makedirs(args.out_dir, exist_ok=True)
 
     # P1-2: Validate --resume checkpoint condition BEFORE touching train_args.json or model state
@@ -243,8 +294,18 @@ def main():
             f"--resume cond mismatch in {last_ckpt}: checkpoint has cond={ckpt_cond!r}, "
             f"CLI requested cond={args.cond!r}. Use a clean --out-dir per condition!"
         )
+        if is_v2:
+            assert bool(resume_state.get("bypass_fps", False)) == bool(args.bypass_fps), (
+                f"--resume bypass_fps mismatch in {last_ckpt}!"
+            )
+            if vlm_cache_sha256 is not None:
+                assert resume_state.get("vlm_cache_sha256") == vlm_cache_sha256, (
+                    f"--resume vlm_cache_sha256 mismatch in {last_ckpt}!"
+                )
 
     args_payload = dict(vars(args))
+    args_payload["hook"] = "H2" if is_v2 else "H1"
+    args_payload["vlm_cache_sha256"] = vlm_cache_sha256
     args_payload["eval_protocol"] = {
         "primary_ckpt": f"step_{args.train_iters:05d}.pth",
         "supplementary_ckpt": "best.pth",
@@ -274,10 +335,22 @@ def main():
 
     scales = tuple(float(x) for x in args.image_rescale.split(","))
     train_ds = E16KeyframeDataset(
-        os.path.join(args.data_dir, "train"), instructions, task=args.task, training=True, image_rescale=scales
+        os.path.join(args.data_dir, "train"),
+        instructions,
+        task=args.task,
+        training=True,
+        image_rescale=scales,
+        split_name="train",
+        vlm_cache_data=vlm_cache_data,
     )
     val_ds = E16KeyframeDataset(
-        os.path.join(args.data_dir, "val"), instructions, task=args.task, training=False, image_rescale=(1.0, 1.0)
+        os.path.join(args.data_dir, "val"),
+        instructions,
+        task=args.task,
+        training=False,
+        image_rescale=(1.0, 1.0),
+        split_name="val",
+        vlm_cache_data=vlm_cache_data,
     )
     train_loader = DataLoader(
         train_ds,
@@ -341,6 +414,13 @@ def main():
     log_path = os.path.join(args.out_dir, "train_log.jsonl")
     log_f = open(log_path, "a")
 
+    ckpt_meta = {
+        "cond": args.cond,
+        "hook": "H2" if is_v2 else "H1",
+        "bypass_fps": bool(args.bypass_fps),
+        "vlm_cache_sha256": vlm_cache_sha256,
+    }
+
     # Initial val check before fine-tuning (P1-1: record step=0 in train_log.jsonl & initialize best_val)
     if start_step == 0:
         vloss, ck, cp = evaluate_val_loss(model, val_loader, args.cond, args.crit_cap, args.bypass_fps, device)
@@ -349,7 +429,7 @@ def main():
         log_f.flush()
         best_val = vloss
         _atomic_save(
-            {"weight": model.state_dict(), "iter": 0, "best_val": best_val, "cond": args.cond},
+            {"weight": model.state_dict(), "iter": 0, "best_val": best_val, **ckpt_meta},
             os.path.join(args.out_dir, "best.pth"),
         )
 
@@ -369,9 +449,12 @@ def main():
         B = batch["rgb"].shape[0]
         token_budget.STATE.update(
             cond=args.cond,
-            crit=batch["crit_boxes"],
-            ctrl=batch["ctrl_boxes"],
-            ctrlbig=batch["ctrlbig_boxes"],
+            crit=[] if is_v2 else batch["crit_boxes"],
+            ctrl=[] if is_v2 else batch["ctrl_boxes"],
+            ctrlbig=[] if is_v2 else batch["ctrlbig_boxes"],
+            vlm_ring=batch["vlm_ring_boxes"] if is_v2 else [],
+            vlm_pillar=batch["vlm_pillar_boxes"] if is_v2 else [],
+            stage_flags=batch["stage_flags"] if is_v2 else None,
             crit_cap=args.crit_cap,
             bypass_fps=args.bypass_fps,
             seed=args.seed * 1_000_000 + step,
@@ -400,13 +483,24 @@ def main():
             its = len(loss_accum) / max(dt, 1e-6)
             mean_l = float(np.mean(loss_accum))
             info = token_budget.STATE["log"]
-            print(
-                f"[TRAIN step={step:05d}/{args.train_iters}] cond={args.cond} "
-                f"loss={mean_l:.4f} it/s={its:.2f} crit={info.get('n_crit_kept','-')}/{info.get('n_crit_raw','-')} "
-                f"fg={info.get('n_fg_kept','-')} "
-                f"postfps={info.get('n_crit_post_fps','-')}/{info.get('n_post_fps','-')}",
-                flush=True,
-            )
+            if is_v2:
+                print(
+                    f"[TRAIN step={step:05d}/{args.train_iters}] cond={args.cond} "
+                    f"loss={mean_l:.4f} it/s={its:.2f} "
+                    f"vlm_ring={info.get('n_vlm_ring_kept','-')}/{info.get('n_vlm_ring_raw','-')} "
+                    f"vlm_pil={info.get('n_vlm_pil_kept','-')}/{info.get('n_vlm_pil_raw','-')} "
+                    f"bg={info.get('n_vlm_bg_kept','-')} stg={info.get('stage_flag','-')} "
+                    f"kept={info.get('n_kept','-')}",
+                    flush=True,
+                )
+            else:
+                print(
+                    f"[TRAIN step={step:05d}/{args.train_iters}] cond={args.cond} "
+                    f"loss={mean_l:.4f} it/s={its:.2f} crit={info.get('n_crit_kept','-')}/{info.get('n_crit_raw','-')} "
+                    f"fg={info.get('n_fg_kept','-')} "
+                    f"postfps={info.get('n_crit_post_fps','-')}/{info.get('n_post_fps','-')}",
+                    flush=True,
+                )
             log_f.write(json.dumps({"step": step, "train_loss": mean_l, "it_per_s": round(its, 3)}) + "\n")
             log_f.flush()
             loss_accum = []
@@ -424,7 +518,7 @@ def main():
             if vloss < best_val:
                 best_val = vloss
                 _atomic_save(
-                    {"weight": model.state_dict(), "iter": step, "best_val": best_val, "cond": args.cond},
+                    {"weight": model.state_dict(), "iter": step, "best_val": best_val, **ckpt_meta},
                     os.path.join(args.out_dir, "best.pth"),
                 )
 
@@ -434,11 +528,11 @@ def main():
                 "optimizer": optimizer.state_dict(),
                 "iter": step,
                 "best_val": best_val,
-                "cond": args.cond,
+                **ckpt_meta,
             }
             _atomic_save(ckpt_obj, last_ckpt)
             _atomic_save(
-                {"weight": model.state_dict(), "iter": step, "best_val": best_val, "cond": args.cond},
+                {"weight": model.state_dict(), "iter": step, "best_val": best_val, **ckpt_meta},
                 os.path.join(args.out_dir, f"step_{step:05d}.pth"),
             )
             print(f"[SAVE] Saved checkpoint at step {step} -> {args.out_dir}", flush=True)

@@ -49,6 +49,7 @@ from rlbench.backend.exceptions import InvalidActionError
 
 import regions
 import token_budget
+import vlm_tracker
 
 
 DEFAULT_DATA_DIR = "/mnt/d/scripts/771 project/third_party/sam2act/sam2act/data/test"
@@ -212,6 +213,8 @@ def run_closed_episode(
     crit_cap: float,
     bypass_fps: bool,
     device: str,
+    vlm_cache_data: dict | None = None,
+    vlm_cache_sha256: str | None = None,
 ):
     seed_all(1000 * rep + ep)
     t0 = time.time()
@@ -225,6 +228,20 @@ def run_closed_episode(
     actioner.load_episode(task_str, var)
     reg = regions.make(task_str, var)
 
+    kind, _ = token_budget.parse_cond(cond)
+    is_v2 = token_budget.is_v2_cond(cond)
+    tracker = None
+    if kind in ("vlm_lod_fixed", "vlm_lod_stage"):
+        assert vlm_cache_data is not None, f"{cond} requires --vlm-cache!"
+        s0_ring, s0_pil, _ = vlm_tracker.get_vlm_scene_boxes(
+            vlm_cache_data,
+            "test",
+            ep,
+            expected_variation=var,
+            expected_descriptions=descriptions,
+        )
+        tracker = vlm_tracker.StatefulVlmRingTracker(s0_ring, s0_pil, grasp_radius_m=0.10)
+
     rgbs = torch.empty(0, device=device)
     pcds = torch.empty(0, device=device)
     grippers = torch.empty(0, device=device)
@@ -236,6 +253,15 @@ def run_closed_episode(
 
     for step_id in range(max_steps):
         crit, ctrl, big = reg.boxes()
+        raw_g_pose = np.asarray(obs.gripper_pose, dtype=np.float32).copy()
+        raw_g_open = float(obs.gripper_open)
+        if tracker is not None:
+            vlm_ring_b, vlm_pil_b, stage_flag, vlm_held = tracker.update(raw_g_pose, raw_g_open)
+        else:
+            vlm_ring_b, vlm_pil_b = [], []
+            stage_flag = 0 if raw_g_open >= 0.5 else 1
+            vlm_held = False
+
         rgb, pcd, gripper = env.get_rgb_pcd_gripper_from_obs(obs)
         rgb = rgb.to(device)
         pcd = pcd.to(device)
@@ -255,8 +281,11 @@ def run_closed_episode(
         token_budget.STATE.update(
             cond=cond,
             crit=crit,
-            ctrl=ctrl,
-            ctrlbig=big,
+            ctrl=[] if is_v2 else ctrl,
+            ctrlbig=[] if is_v2 else big,
+            vlm_ring=vlm_ring_b if is_v2 else [],
+            vlm_pillar=vlm_pil_b if is_v2 else [],
+            stage_flags=[stage_flag] if is_v2 else None,
             crit_cap=crit_cap,
             bypass_fps=bypass_fps,
             seed=step_seed,
@@ -277,6 +306,10 @@ def run_closed_episode(
             "pred": trajectory[-1].tolist(),
             "info": info,
             "sim": reg.state(),
+            "raw_gripper_open": raw_g_open,
+            "raw_gripper_pose": raw_g_pose.tolist(),
+            "stage_flag": int(stage_flag),
+            "vlm_held": bool(vlm_held),
         }
 
         reward = 0.0
@@ -303,7 +336,9 @@ def run_closed_episode(
         "task": task_str,
         "mode": "closed",
         "cond": cond,
+        "hook": "H2" if is_v2 else "H1",
         "bypass_fps": bool(bypass_fps),
+        "vlm_cache_sha256": vlm_cache_sha256 if kind in ("vlm_lod_fixed", "vlm_lod_stage") else None,
         "rep": int(rep),
         "ep": int(ep),
         "variation": var,
@@ -448,6 +483,8 @@ def main():
     ap.add_argument("--checkpoint", default=DEFAULT_CKPT)
     ap.add_argument("--instructions", default=DEFAULT_INSTR)
     ap.add_argument("--bounds-file", default=DEFAULT_BOUNDS)
+    ap.add_argument("--vlm-cache", default=os.path.join(HERE, "vlm_grounding_cache.json"))
+    ap.add_argument("--allow-cond-mismatch", action="store_true")
     ap.add_argument("--fps-factor", type=int, default=5)
     ap.add_argument("--bypass-fps", action="store_true")
     ap.add_argument("--crit-cap", type=float, default=0.5)
@@ -495,6 +532,35 @@ def main():
     if args.mode == "smoke":
         verify_fps_against_dgl(args.device)
 
+    conds = [c.strip() for c in args.conds.split(",") if c.strip()]
+    any_v2 = any(token_budget.is_v2_cond(c) for c in conds)
+    needs_vlm = any(token_budget.parse_cond(c)[0] in ("vlm_lod_fixed", "vlm_lod_stage") for c in conds)
+    if any_v2:
+        assert args.bypass_fps, f"v2 conds {conds} require --bypass-fps!"
+
+    vlm_cache_data = None
+    vlm_cache_sha256 = None
+    if needs_vlm:
+        assert args.vlm_cache and os.path.isfile(args.vlm_cache), f"Missing --vlm-cache: {args.vlm_cache}"
+        vlm_cache_data, vlm_cache_sha256 = vlm_tracker.load_vlm_cache(args.vlm_cache)
+        print(f"[E16-VLM] Loaded {args.vlm_cache} (sha256={vlm_cache_sha256})", flush=True)
+
+    # Checkpoint condition provenance guard
+    ckpt_hdr = torch.load(args.checkpoint, map_location="cpu")
+    ckpt_cond_meta = ckpt_hdr.get("cond")
+    ckpt_sha_meta = ckpt_hdr.get("vlm_cache_sha256")
+    del ckpt_hdr
+    if ckpt_cond_meta is not None and not args.allow_cond_mismatch:
+        for c in conds:
+            assert c == ckpt_cond_meta, (
+                f"Checkpoint cond mismatch! {args.checkpoint} was trained with cond={ckpt_cond_meta!r}, "
+                f"but CLI requested cond={c!r}. Pass --allow-cond-mismatch to override intentionally."
+            )
+    if ckpt_sha_meta is not None and vlm_cache_sha256 is not None:
+        assert ckpt_sha_meta == vlm_cache_sha256, (
+            f"VLM cache SHA256 mismatch! ckpt={ckpt_sha_meta} vs runtime={vlm_cache_sha256}"
+        )
+
     model = load_3dda_model(
         ckpt_path=args.checkpoint,
         bounds_file=args.bounds_file,
@@ -528,7 +594,6 @@ def main():
 
     episodes = parse_range(args.episodes)
     reps = parse_range(args.reps)
-    conds = [c.strip() for c in args.conds.split(",") if c.strip()]
 
     try:
         if args.mode == "smoke":
@@ -549,6 +614,7 @@ def main():
                     max_tries=args.max_tries, interpolation_length=2,
                     num_history=3, crit_cap=args.crit_cap,
                     bypass_fps=args.bypass_fps, device=args.device,
+                    vlm_cache_data=vlm_cache_data, vlm_cache_sha256=vlm_cache_sha256,
                 )
                 with open(os.path.join(out_dir, f"smoke_{cond}.json"), "w") as f:
                     json.dump(rec, f, indent=2)
@@ -585,6 +651,7 @@ def main():
                             max_tries=args.max_tries, interpolation_length=2,
                             num_history=3, crit_cap=args.crit_cap,
                             bypass_fps=args.bypass_fps, device=args.device,
+                            vlm_cache_data=vlm_cache_data, vlm_cache_sha256=vlm_cache_sha256,
                         )
                         rec["checkpoint"] = ckpt_name
                         fout.write(json.dumps(rec) + "\n")

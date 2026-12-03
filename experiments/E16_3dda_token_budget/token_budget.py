@@ -1,52 +1,80 @@
-"""E16: Minimal-diff token-budget truncation hook for 3D Diffuser Actor.
+"""E16: Minimal-diff token-budget truncation hook for 3D Diffuser Actor (v1 + v2).
 
-Hooks right after DiffuserActor.encode_inputs produces:
-    context_feats: (B, M, C)   # M = ncam * 32 * 32 = 4096
-    context:       (B, M, 3)   # normalized 3D coordinates of the 32x32 res3 tokens
-and gathers BOTH tensors with the exact same index set idx (B, N) BEFORE
-vision-language attention, gripper-history encoding, and feature-space FPS.
-
-Supports both single-sample evaluation (B=1, STATE["crit"] = list of boxes)
-and batched fine-tuning (B>=1, STATE["crit"] = list of B box-lists).
-
-Also provides a deterministic float64 GPU farthest-point sampler matching
-dgl.geometry.farthest_point_sampler(pos, npoints, 0) bit-for-bit, plus an
-optional bypass flag for the second-stage FPS (ablation).
+Supports two clean hook paths without modifying third_party/3d_diffuser_actor:
+  1. Legacy v1 conditions (dense | uniform_<N> | fps_<N> | lod_<N> | lodctrl_<N> | lodctrlbig_<N>):
+     Hooks right after encode_images (before vision_language_attention), identical to v1.
+  2. v2 VLM-LoD & feature-space FPS conditions (feat_fps_<N> | vlm_lod_fixed_<N> | vlm_lod_stage_<N>):
+     Hooks at H2 — AFTER vision_language_attention, BEFORE encode_curr_gripper — gathering
+     BOTH context_feats and context with the EXACT SAME deterministic index set idx (B, N),
+     and bypassing second-stage FPS (bypass_fps=True).
+     - ZERO reads of oracle STATE["crit"] / STATE["ctrl"] / STATE["ctrlbig"] during selection.
+     - Computes VLM box membership on actual augmented/downsampled/unnormalized context_world.float().
+     - Enforces strict 3-way disjoint masks (mask_ring, mask_pil & ~mask_ring, ~(ring|pil)).
+     - Uses bug-free deterministic float64 batched_masked_feature_fps with exact N unique indices.
 """
 import re
 import einops
 import torch
 
 
+V2_KINDS = ("feat_fps", "vlm_lod_fixed", "vlm_lod_stage")
+
+
 STATE = {
-    "cond": "dense",        # dense | uniform_<N> | fps_<N> | lod_<N> | lodctrl_<N> | lodctrlbig_<N>
-    "crit": [],             # single list of boxes (B=1) OR list of B box-lists
-    "ctrl": [],             # equal-volume non-critical boxes
-    "ctrlbig": [],          # whole distractor pillars (matched token-count non-critical pool)
-    "crit_cap": 0.5,        # max fraction of budget N allocated to critical region
-    "bypass_fps": False,    # if True, skip second-stage feature FPS completely
-    "seed": 0,              # per-call deterministic seed for uniform/LoD subsampling
+    "cond": "dense",        # v1: dense | uniform_<N> | fps_<N> | lod_<N> | lodctrl_<N> | lodctrlbig_<N>
+                            # v2: feat_fps_<N> | vlm_lod_fixed_<N> | vlm_lod_stage_<N>
+    "crit": [],             # oracle critical boxes (v1 selection OR v2 post-hoc logging ONLY!)
+    "ctrl": [],             # v1 equal-volume non-critical boxes
+    "ctrlbig": [],          # v1 whole distractor pillars
+    "crit_cap": 0.5,        # v1 max fraction of budget N allocated to critical region
+    "vlm_ring": [],         # v2 VLM tracked ring box(es): (R,t,h) or list of B boxes/box-lists
+    "vlm_pillar": [],       # v2 VLM pillar_top box(es): (R,t,h) or list of B boxes/box-lists
+    "stage_flags": None,    # v2 observed gripper stage per batch item: 0=open(grasp), 1=closed(place)
+    "bypass_fps": False,    # if True, skip second-stage feature FPS completely (required for v2)
+    "seed": 0,              # per-call deterministic seed for v1 uniform/LoD subsampling
     "log": {},              # populated on every encode_inputs call
     "last_world_xyz": None, # optional capture for offline verification
     "capture_xyz": False,
+    "capture_idx": False,   # optional capture of selected v2 indices (for preflight tests)
+    "last_idx": None,
 }
 
 
 def parse_cond(cond: str):
     if cond == "dense":
         return "dense", None
-    m = re.fullmatch(r"(uniform|fps|lod|lodctrl|lodctrlbig)_(\d+)", cond)
-    if not m:
-        raise ValueError(f"Unknown E16 condition: {cond!r}")
-    return m.group(1), int(m.group(2))
+    m_v2 = re.fullmatch(r"(feat_fps|vlm_lod_fixed|vlm_lod_stage)_(\d+)", cond)
+    if m_v2:
+        return m_v2.group(1), int(m_v2.group(2))
+    m_v1 = re.fullmatch(r"(uniform|fps|lod|lodctrl|lodctrlbig)_(\d+)", cond)
+    if m_v1:
+        return m_v1.group(1), int(m_v1.group(2))
+    raise ValueError(f"Unknown E16 condition: {cond!r}")
+
+
+def is_v2_cond(cond: str) -> bool:
+    kind, _ = parse_cond(cond)
+    return kind in V2_KINDS
+
+
+def _is_single_box(obj) -> bool:
+    """True if obj is a single (R, t, half) box (tuple OR list after DataLoader pin_memory)."""
+    if not isinstance(obj, (tuple, list)) or len(obj) != 3:
+        return False
+    r, t, h = obj
+    return (
+        hasattr(r, "shape") and tuple(r.shape) == (3, 3)
+        and hasattr(t, "shape") and tuple(t.shape) == (3,)
+        and hasattr(h, "shape") and tuple(h.shape) == (3,)
+    )
 
 
 def _is_batched_boxes(boxes, B: int) -> bool:
     """Distinguish a list of boxes [(R,t,h), ...] from a batch of box-lists [[(R,t,h), ...], ...]."""
-    if not boxes or not isinstance(boxes, list):
+    if not boxes or not isinstance(boxes, list) or _is_single_box(boxes):
         return False
     first = boxes[0]
-    if isinstance(first, list):
+    if isinstance(first, list) and not _is_single_box(first):
         assert len(boxes) == B, f"Expected {B} box-lists, got {len(boxes)}"
         return True
     return False
@@ -55,9 +83,40 @@ def _is_batched_boxes(boxes, B: int) -> bool:
 def _boxes_for_batch(boxes, b: int, B: int):
     if not boxes:
         return []
-    if _is_batched_boxes(boxes, B):
-        return boxes[b]
+    if _is_single_box(boxes):
+        return [boxes]
+    if isinstance(boxes, list):
+        if len(boxes) == B and _is_single_box(boxes[0]) and B > 1:
+            return [boxes[b]]
+        if _is_batched_boxes(boxes, B):
+            return boxes[b]
+        if len(boxes) == 1 and _is_single_box(boxes[0]):
+            return boxes
+        if B == 1:
+            return boxes
+        raise ValueError(f"Ambiguous box container of len {len(boxes)} for batch size B={B}")
     return boxes
+
+
+def _vlm_box_for_batch(boxes, b: int, B: int):
+    """Extract list of VLM boxes (0 or 1 box) for sample b without ambiguity at B=1 or B>1."""
+    if boxes is None:
+        return []
+    if _is_single_box(boxes):
+        return [boxes]
+    if isinstance(boxes, list):
+        if not boxes:
+            return []
+        if _is_single_box(boxes[0]):
+            if len(boxes) == B:
+                return [boxes[b]]
+            if B == 1:
+                return boxes
+            raise ValueError(f"Expected {B} VLM boxes, got {len(boxes)}")
+        if isinstance(boxes[0], list):
+            assert len(boxes) == B, f"Expected {B} VLM box-lists, got {len(boxes)}"
+            return boxes[b]
+    raise ValueError(f"Unsupported VLM box container type: {type(boxes)}")
 
 
 def in_boxes(pc: torch.Tensor, boxes) -> torch.Tensor:
@@ -101,6 +160,269 @@ def gpu_farthest_point_sampler(pos: torch.Tensor, npoints: int, start_idx: int =
     return inds
 
 
+@torch.no_grad()
+def batched_masked_feature_fps(
+    feats: torch.Tensor,
+    mask: torch.Tensor,
+    k_per_sample,
+) -> list:
+    """Deterministic float64 batched feature-space FPS strictly restricted to boolean mask (B, M).
+
+    Properties (verified in Gate G-B):
+      - Canonical start = smallest True index per sample; ties broken by smallest index.
+      - Explicit boolean `alive` mask + squared-distance clamp `.clamp_min_(0.0)` ensures
+        dead/selected/masked-out tokens (-1.0) can NEVER be selected even under tied features
+        or sparse/empty masks.
+      - Returns a Python list of B 1-D LongTensors, each of length min(k_b, n_valid_b)
+        with strictly unique, valid, in-mask indices (empty tensor if n_valid_b == 0 or k_b == 0).
+    """
+    B, M, _ = feats.shape
+    device = feats.device
+    if isinstance(k_per_sample, int):
+        ks = [max(0, int(k_per_sample))] * B
+    else:
+        ks = [max(0, int(x)) for x in k_per_sample]
+        assert len(ks) == B, f"Expected {B} quotas, got {len(ks)}"
+
+    n_valid = mask.sum(dim=-1)  # (B,)
+    eff_ks = [min(ks[b], int(n_valid[b].item())) for b in range(B)]
+    k_max = max(eff_ks) if eff_ks else 0
+    if k_max <= 0:
+        return [torch.empty((0,), dtype=torch.long, device=device) for _ in range(B)]
+
+    f64 = feats.to(torch.float64)
+    sq = (f64 * f64).sum(dim=-1)  # (B, M)
+    alive = mask.clone()
+    has_any = n_valid > 0
+    cur = torch.where(
+        has_any,
+        torch.argmax(alive.to(torch.int64), dim=-1),
+        torch.zeros(B, dtype=torch.long, device=device),
+    )
+    neg_one = torch.full((B, M), -1.0, dtype=torch.float64, device=device)
+    dists = torch.where(
+        alive,
+        torch.full((B, M), float("inf"), dtype=torch.float64, device=device),
+        neg_one,
+    )
+    inds = torch.empty((B, k_max), dtype=torch.long, device=device)
+    b_idx = torch.arange(B, device=device)
+
+    for i in range(k_max):
+        inds[:, i] = cur
+        alive[b_idx, cur] = False
+        dists[b_idx, cur] = -1.0
+        if i + 1 == k_max:
+            break
+        cent = f64[b_idx, cur]  # (B, C)
+        cent_sq = sq[b_idx, cur].unsqueeze(1)  # (B, 1)
+        dot = torch.bmm(f64, cent.unsqueeze(-1)).squeeze(-1)  # (B, M)
+        d = (sq + cent_sq - 2.0 * dot).clamp_min_(0.0)
+        dists = torch.where(alive, torch.minimum(dists, d), neg_one)
+        cur = torch.argmax(dists, dim=-1)
+
+    return [inds[b, : eff_ks[b]] for b in range(B)]
+
+
+def _v2_stage_quotas(kind: str, budget: int, stage_flag: int):
+    """Compute (q_ring, q_pil, q_bg) summing to budget.
+
+    For N=204:
+      - vlm_lod_fixed_204: (32, 32, 140)
+      - vlm_lod_stage_204: stage 0 (open/grasp) -> (48, 16, 140); stage 1 (closed/place) -> (16, 48, 140)
+    """
+    fg_cap = min(64, budget // 2)
+    bg_q = budget - fg_cap
+    if kind == "vlm_lod_fixed":
+        q_ring = fg_cap // 2
+        q_pil = fg_cap - q_ring
+    elif kind == "vlm_lod_stage":
+        hi = (fg_cap * 3) // 4
+        lo = fg_cap - hi
+        if int(stage_flag) == 0:
+            q_ring, q_pil = hi, lo
+        else:
+            q_ring, q_pil = lo, hi
+    else:
+        raise ValueError(f"Unexpected LoD kind: {kind!r}")
+    assert q_ring + q_pil + bg_q == budget
+    return q_ring, q_pil, bg_q
+
+
+@torch.no_grad()
+def select_v2_token_indices(
+    context_feats: torch.Tensor,
+    context_world: torch.Tensor,
+    cond: str,
+    vlm_ring_boxes=None,
+    vlm_pillar_boxes=None,
+    stage_flags=None,
+):
+    """Deterministic v2 token selection at Hook H2 (ZERO oracle inputs).
+
+    Returns (idx_batch (B, N), info_dict) where idx_batch is sorted ascending per row
+    and verified to contain exact N unique, in-range indices per sample.
+    """
+    kind, budget = parse_cond(cond)
+    assert kind in V2_KINDS, f"select_v2_token_indices called with non-v2 cond={cond!r}"
+    B, M, _ = context_feats.shape
+    N = int(budget)
+    assert 0 < N <= M, f"Invalid v2 budget N={N} for M={M}"
+    device = context_feats.device
+
+    if kind == "feat_fps":
+        all_true = torch.ones((B, M), dtype=torch.bool, device=device)
+        sel_list = batched_masked_feature_fps(context_feats, all_true, N)
+        idx_batch = torch.stack([torch.sort(s).values for s in sel_list], dim=0)
+        assert idx_batch.shape == (B, N)
+        assert int(idx_batch.min().item()) >= 0 and int(idx_batch.max().item()) < M
+        assert bool((idx_batch[:, 1:] > idx_batch[:, :-1]).all().item()), "Duplicate FPS indices!"
+        info = {
+            "cond": cond,
+            "hook": "H2",
+            "n_total": int(M),
+            "n_kept": int(N),
+            "n_post_fps": int(N),
+        }
+        return idx_batch, info
+
+    # vlm_lod_fixed_<N> or vlm_lod_stage_<N>
+    if stage_flags is None:
+        if kind == "vlm_lod_stage":
+            raise ValueError("vlm_lod_stage requires explicit observed stage_flags (0=open, 1=closed)!")
+        sflags = [0] * B
+    elif torch.is_tensor(stage_flags):
+        sflags = [int(x) for x in stage_flags.detach().cpu().tolist()]
+    elif isinstance(stage_flags, (int, bool)):
+        sflags = [int(stage_flags)] * B
+    else:
+        sflags = [int(x) for x in stage_flags]
+    assert len(sflags) == B, f"Expected {B} stage_flags, got {len(sflags)}"
+
+    # Build strict 3-way disjoint masks on actual augmented, downsampled, unnormalized world XYZ
+    world_f32 = context_world.float()
+    mask_ring = torch.zeros((B, M), dtype=torch.bool, device=device)
+    mask_pil = torch.zeros((B, M), dtype=torch.bool, device=device)
+    ring_centers = []
+    pil_centers = []
+    for b in range(B):
+        rb = _vlm_box_for_batch(vlm_ring_boxes, b, B)
+        pb = _vlm_box_for_batch(vlm_pillar_boxes, b, B)
+        if not rb or not pb:
+            raise ValueError(f"{cond} requires VLM ring & pillar boxes for batch item {b}!")
+        mr = in_boxes(world_f32[b], rb)
+        mp = in_boxes(world_f32[b], pb) & (~mr)  # strict disjoint priority to ring on overlap
+        mask_ring[b] = mr
+        mask_pil[b] = mp
+        ring_centers.append(torch.as_tensor(rb[0][1], dtype=torch.float64, device=device).reshape(3))
+        pil_centers.append(torch.as_tensor(pb[0][1], dtype=torch.float64, device=device).reshape(3))
+
+    q_rings, q_pils, q_bgs = [], [], []
+    for b in range(B):
+        qr, qp, qb = _v2_stage_quotas(kind, N, sflags[b])
+        q_rings.append(qr)
+        q_pils.append(qp)
+        q_bgs.append(qb)
+
+    # 1. Strict ROI feature-space FPS inside each VLM box FIRST (preserves 100% of pillar_top!)
+    sel_ring_strict = batched_masked_feature_fps(context_feats, mask_ring, q_rings)
+    sel_pil_strict = batched_masked_feature_fps(context_feats, mask_pil, q_pils)
+
+    # 2. Local-to-ROI 3D radial LoD expansion for any per-object deficit (NEVER steals from the other object!)
+    idx_tie = torch.arange(M, dtype=torch.float64, device=device) * 1e-12
+    world_f64 = context_world.to(torch.float64)
+    ring_full_list, pil_full_list = [], []
+    chosen_fg_mask = torch.zeros((B, M), dtype=torch.bool, device=device)
+    need_bg = []
+
+    for b in range(B):
+        sr = sel_ring_strict[b]
+        sp = sel_pil_strict[b]
+        chosen_b = torch.zeros(M, dtype=torch.bool, device=device)
+        if sr.numel() > 0:
+            chosen_b[sr] = True
+        if sp.numel() > 0:
+            chosen_b[sp] = True
+
+        # Expand ring quota radially around VLM ring center (excluding strict pillar tokens & already chosen)
+        def_r = q_rings[b] - sr.numel()
+        if def_r > 0:
+            elig_r = (~chosen_b) & (~mask_pil[b])
+            n_elig_r = int(elig_r.sum().item())
+            k_r = min(def_r, n_elig_r)
+            if k_r > 0:
+                d_r = torch.linalg.norm(world_f64[b] - ring_centers[b], dim=-1) + idx_tie
+                d_r = torch.where(elig_r, d_r, torch.full_like(d_r, float("inf")))
+                extra_r = torch.topk(d_r, k_r, largest=False).indices
+                sr = torch.cat([sr, extra_r], dim=0)
+                chosen_b[extra_r] = True
+
+        # Expand pillar quota radially around VLM pillar_top center (excluding strict ring tokens & already chosen)
+        def_p = q_pils[b] - sp.numel()
+        if def_p > 0:
+            elig_p = (~chosen_b) & (~mask_ring[b])
+            n_elig_p = int(elig_p.sum().item())
+            k_p = min(def_p, n_elig_p)
+            if k_p > 0:
+                d_p = torch.linalg.norm(world_f64[b] - pil_centers[b], dim=-1) + idx_tie
+                d_p = torch.where(elig_p, d_p, torch.full_like(d_p, float("inf")))
+                extra_p = torch.topk(d_p, k_p, largest=False).indices
+                sp = torch.cat([sp, extra_p], dim=0)
+                chosen_b[extra_p] = True
+
+        ring_full_list.append(sr)
+        pil_full_list.append(sp)
+        chosen_fg_mask[b] = chosen_b
+        need_bg.append(N - int(sr.numel() + sp.numel()))
+
+    # 3. Batched global background feature-space FPS over all remaining unselected tokens
+    mask_bg_rem = ~chosen_fg_mask
+    sel_bg = batched_masked_feature_fps(context_feats, mask_bg_rem, need_bg)
+
+    idx_list = []
+    for b in range(B):
+        parts = [p for p in (ring_full_list[b], pil_full_list[b], sel_bg[b]) if p.numel() > 0]
+        idx_b = torch.cat(parts, dim=0) if parts else torch.empty((0,), dtype=torch.long, device=device)
+        if idx_b.numel() < N:
+            chosen = torch.zeros(M, dtype=torch.bool, device=device)
+            if idx_b.numel() > 0:
+                chosen[idx_b] = True
+            rem = ~chosen
+            fill = batched_masked_feature_fps(
+                context_feats[b : b + 1], rem.unsqueeze(0), N - idx_b.numel()
+            )[0]
+            idx_b = torch.cat([idx_b, fill], dim=0)
+        idx_b = torch.sort(idx_b).values
+        idx_list.append(idx_b)
+
+    idx_batch = torch.stack(idx_list, dim=0)
+    assert idx_batch.shape == (B, N), f"Expected shape {(B, N)}, got {tuple(idx_batch.shape)}"
+    assert int(idx_batch.min().item()) >= 0 and int(idx_batch.max().item()) < M
+    assert bool((idx_batch[:, 1:] > idx_batch[:, :-1]).all().item()), "Non-unique indices in v2 selection!"
+
+    idx0 = idx_batch[0]
+    info = {
+        "cond": cond,
+        "hook": "H2",
+        "n_total": int(M),
+        "n_kept": int(N),
+        "n_post_fps": int(N),
+        "stage_flag": int(sflags[0]),
+        "q_ring": int(q_rings[0]),
+        "q_pil": int(q_pils[0]),
+        "q_bg": int(q_bgs[0]),
+        "n_vlm_ring_raw": int(mask_ring[0].sum().item()),
+        "n_vlm_pil_raw": int(mask_pil[0].sum().item()),
+        "n_vlm_ring_strict_kept": int(mask_ring[0][idx0].sum().item()),
+        "n_vlm_pil_strict_kept": int(mask_pil[0][idx0].sum().item()),
+        "n_vlm_ring_kept": int(ring_full_list[0].numel()),
+        "n_vlm_pil_kept": int(pil_full_list[0].numel()),
+        "n_vlm_bg_kept": int(sel_bg[0].numel()),
+        "n_fg_kept": int(ring_full_list[0].numel() + pil_full_list[0].numel()),
+    }
+    return idx_batch, info
+
+
 def _rand_choice(pool: torch.Tensor, k: int, gen: torch.Generator) -> torch.Tensor:
     """Sample k indices without replacement from 1-D index tensor pool."""
     if k <= 0:
@@ -121,13 +443,9 @@ def select_token_indices(
     seed: int = 0,
     return_fg_mask0: bool = False,
 ):
-    """Select token indices (B, N) from context_world (B, M, 3).
-
-    Returns (idx_or_None, info_dict) by default, or (idx_or_None, info_dict, fg_kept_mask0)
-    when ``return_fg_mask0=True``. ``idx`` is sorted ascending along dim=1 so second-stage
-    FPS ``start_idx=0`` has no region ordering bias.
-    """
+    """Legacy v1 selection (dense | uniform | fps | lod | lodctrl | lodctrlbig)."""
     kind, budget = parse_cond(cond)
+    assert kind not in V2_KINDS, f"v2 cond {cond!r} must use H2 select_v2_token_indices!"
     B, M, _ = context_world.shape
     device = context_world.device
 
@@ -178,8 +496,6 @@ def select_token_indices(
                 fg_mask = cm
                 k_fg = k_crit
             elif kind == "lodctrl":
-                # P0-1: Equal-quota non-critical control — select strictly k_crit
-                # nearest non-critical (~cm) tokens to ctrl_boxes centers in world XYZ.
                 kb = _boxes_for_batch(ctrl_boxes, b, B)
                 if kb and k_crit > 0:
                     ctr = torch.stack(
@@ -187,7 +503,7 @@ def select_token_indices(
                         dim=0,
                     )
                     d = torch.cdist(pts.float(), ctr).min(dim=1).values
-                    d[cm] = float("inf")  # never consume critical-region tokens
+                    d[cm] = float("inf")
                     n_avail = int((~cm).sum().item())
                     k_fg = min(k_crit, n_avail)
                     sel = torch.topk(d, k_fg, largest=False).indices
@@ -233,7 +549,7 @@ def select_token_indices(
 
 
 def install(model):
-    """Install the minimal-diff token-budget hook and GPU FPS onto a DiffuserActor instance."""
+    """Install the minimal-diff token-budget hook (v1 + v2 Hook H2) onto a DiffuserActor instance."""
 
     def hooked_encode_inputs(visible_rgb, visible_pcd, instruction, curr_gripper):
         rgb_feats_pyramid, pcd_pyramid = model.encoder.encode_images(
@@ -250,10 +566,79 @@ def install(model):
         if STATE["capture_xyz"]:
             STATE["last_world_xyz"] = context_world[0].detach().cpu().numpy()
 
-        # Minimal-diff 1-point token truncation (same idx for context_feats and context)
+        cond = STATE["cond"]
+        if is_v2_cond(cond):
+            # --- E16 v2 Hook H2: vision-language attention on full 4096 tokens FIRST ---
+            instr_feats = None
+            if model.use_instruction:
+                instr_feats, _ = model.encoder.encode_instruction(instruction)
+                context_feats = model.encoder.vision_language_attention(
+                    context_feats, instr_feats
+                )
+
+            # Select N tokens in feature space (+ VLM 3D ROI masks) with ZERO oracle reads
+            idx, info = select_v2_token_indices(
+                context_feats=context_feats,
+                context_world=context_world,
+                cond=cond,
+                vlm_ring_boxes=STATE["vlm_ring"],
+                vlm_pillar_boxes=STATE["vlm_pillar"],
+                stage_flags=STATE["stage_flags"],
+            )
+            if STATE["capture_idx"]:
+                STATE["last_idx"] = idx.detach().cpu()
+
+            # Gather BOTH context_feats and context with the EXACT SAME idx
+            context_feats = torch.gather(
+                context_feats, 1, idx.unsqueeze(-1).expand(-1, -1, context_feats.shape[-1])
+            )
+            context = torch.gather(
+                context, 1, idx.unsqueeze(-1).expand(-1, -1, 3)
+            )
+            context_world_kept = torch.gather(
+                context_world, 1, idx.unsqueeze(-1).expand(-1, -1, 3)
+            )
+
+            # Gripper history encoding attends to the N compressed tokens
+            adaln_gripper_feats, _ = model.encoder.encode_curr_gripper(
+                curr_gripper, context_feats, context
+            )
+
+            # Bypass second-stage FPS (mandatory for v2 compressed arms)
+            assert STATE["bypass_fps"], f"E16 v2 cond={cond!r} requires bypass_fps=True!"
+            context_pos = model.encoder.relative_pe_layer(context)
+            fps_feats = context_feats.transpose(0, 1)
+            fps_pos = context_pos
+
+            # Post-hoc oracle survival logging ONLY (strictly AFTER idx is finalized!)
+            B = context_world.shape[0]
+            cb0 = _boxes_for_batch(STATE["crit"], 0, B)
+            if cb0:
+                w0_raw = context_world[0].float()
+                w0_kept = context_world_kept[0].float()
+                info["n_crit_raw"] = int(in_boxes(w0_raw, cb0).sum().item())
+                n_ck = int(in_boxes(w0_kept, cb0).sum().item())
+                info["n_crit_kept"] = n_ck
+                info["n_crit_post_fps"] = n_ck
+            else:
+                info["n_crit_raw"] = 0
+                info["n_crit_kept"] = 0
+                info["n_crit_post_fps"] = 0
+
+            STATE["log"] = info
+            return (
+                context_feats,
+                context,
+                instr_feats,
+                adaln_gripper_feats,
+                fps_feats,
+                fps_pos,
+            )
+
+        # --- Legacy v1 path (dense / *_1024) — 100% preserved ---
         idx, info, fg_kept_mask = select_token_indices(
             context_world=context_world,
-            cond=STATE["cond"],
+            cond=cond,
             crit_boxes=STATE["crit"],
             ctrl_boxes=STATE["ctrl"],
             ctrlbig_boxes=STATE["ctrlbig"],
@@ -274,7 +659,6 @@ def install(model):
         else:
             context_world_kept = context_world
 
-        # Instruction encoding & vision-language cross-attention (unchanged)
         instr_feats = None
         if model.use_instruction:
             instr_feats, _ = model.encoder.encode_instruction(instruction)
@@ -282,12 +666,10 @@ def install(model):
                 context_feats, instr_feats
             )
 
-        # Gripper history encoding (unchanged, attends to truncated context_feats & context)
         adaln_gripper_feats, _ = model.encoder.encode_curr_gripper(
             curr_gripper, context_feats, context
         )
 
-        # Second-stage feature-space FPS (official GPU-compatible implementation, or bypass)
         context_pos = model.encoder.relative_pe_layer(context)
         if STATE["bypass_fps"]:
             fps_feats = context_feats.transpose(0, 1)
@@ -308,7 +690,6 @@ def install(model):
             exp_p = fps_inds.unsqueeze(-1).unsqueeze(-1).expand(-1, -1, ch_p, npos)
             fps_pos = torch.gather(context_pos, 1, exp_p)
 
-        # Log post-FPS ROI survival (batch item 0)
         B = context_world_kept.shape[0]
         cb0 = _boxes_for_batch(STATE["crit"], 0, B)
         kb0 = _boxes_for_batch(STATE["ctrl"], 0, B)
