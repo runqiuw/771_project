@@ -1,0 +1,360 @@
+{
+  "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "torch_version": "2.4.1+cu118",
+  "task": "insert_onto_square_peg",
+  "batch_size": 1,
+  "traj_len_L": 1,
+  "interpolation_length": 2,
+  "diffusion_timesteps": 100,
+  "vlm_cache_sha256": "b7c7f0e9e1adc725f3a2a887a7e45be50d42c12bf11d16e8487686c2dcd582e4",
+  "warmup_iters": 5,
+  "timed_iters": 20,
+  "n_scenes": 5,
+  "conditions": {
+    "dense": {
+      "cond": "dense",
+      "stage_flag": 0,
+      "n_kept": 4096,
+      "n_post_fps": 819,
+      "latency_ms": {
+        "clip_backbone": {
+          "median": 28.851,
+          "mean": 29.051,
+          "std": 1.513,
+          "p10": 27.256,
+          "p90": 31.009
+        },
+        "vl_attn": {
+          "median": 3.799,
+          "mean": 3.901,
+          "std": 0.513,
+          "p10": 3.393,
+          "p90": 4.401
+        },
+        "sel_or_fps": {
+          "median": 224.936,
+          "mean": 223.391,
+          "std": 15.698,
+          "p10": 203.814,
+          "p90": 242.08
+        },
+        "grip_and_pe": {
+          "median": 5.614,
+          "mean": 6.602,
+          "std": 2.162,
+          "p10": 5.283,
+          "p90": 8.471
+        },
+        "denoise_100": {
+          "median": 2924.791,
+          "mean": 2930.027,
+          "std": 90.825,
+          "p10": 2816.117,
+          "p90": 3054.432
+        },
+        "total_sum": {
+          "median": 3189.786,
+          "mean": 3192.973,
+          "std": 92.514,
+          "p10": 3063.37,
+          "p90": 3296.095
+        },
+        "total_e2e": {
+          "median": 3196.505,
+          "mean": 3220.213,
+          "std": 146.316,
+          "p10": 3054.176,
+          "p90": 3365.174
+        }
+      },
+      "flops": {
+        "clip_gflops": 81.6032,
+        "vl_gflops": 2.5803,
+        "sel_fps_gflops": 0.8041,
+        "grip_pe_gflops": 0.7265,
+        "denoise_1step_gflops": 4.1962,
+        "denoise_100_gflops": 419.6215,
+        "post_clip_total_gflops": 423.7325,
+        "total_gflops": 505.3357
+      },
+      "peak_vram_alloc_mb": 430.5,
+      "peak_vram_reserved_mb": 498.0
+    },
+    "feat_fps_204": {
+      "cond": "feat_fps_204",
+      "stage_flag": 0,
+      "n_kept": 204,
+      "n_post_fps": 204,
+      "latency_ms": {
+        "clip_backbone": {
+          "median": 33.864,
+          "mean": 33.864,
+          "std": 2.031,
+          "p10": 31.436,
+          "p90": 36.181
+        },
+        "vl_attn": {
+          "median": 4.595,
+          "mean": 4.545,
+          "std": 0.638,
+          "p10": 3.735,
+          "p90": 5.493
+        },
+        "sel_or_fps": {
+          "median": 119.574,
+          "mean": 119.232,
+          "std": 10.51,
+          "p10": 105.154,
+          "p90": 130.706
+        },
+        "grip_and_pe": {
+          "median": 6.042,
+          "mean": 6.094,
+          "std": 0.614,
+          "p10": 5.396,
+          "p90": 6.77
+        },
+        "denoise_100": {
+          "median": 2681.87,
+          "mean": 2678.111,
+          "std": 95.409,
+          "p10": 2554.46,
+          "p90": 2805.885
+        },
+        "total_sum": {
+          "median": 2837.461,
+          "mean": 2841.846,
+          "std": 94.794,
+          "p10": 2722.916,
+          "p90": 2981.955
+        },
+        "total_e2e": {
+          "median": 2821.706,
+          "mean": 2853.006,
+          "std": 118.914,
+          "p10": 2753.29,
+          "p90": 2996.972
+        }
+      },
+      "flops": {
+        "clip_gflops": 81.6032,
+        "vl_gflops": 2.5803,
+        "sel_fps_gflops": 0.1996,
+        "grip_pe_gflops": 0.0372,
+        "denoise_1step_gflops": 0.4733,
+        "denoise_100_gflops": 47.3304,
+        "post_clip_total_gflops": 50.1475,
+        "total_gflops": 131.7507
+      },
+      "peak_vram_alloc_mb": 430.5,
+      "peak_vram_reserved_mb": 494.0
+    },
+    "vlm_lod_fixed_204": {
+      "cond": "vlm_lod_fixed_204",
+      "stage_flag": 0,
+      "n_kept": 204,
+      "n_post_fps": 204,
+      "latency_ms": {
+        "clip_backbone": {
+          "median": 35.258,
+          "mean": 35.34,
+          "std": 3.59,
+          "p10": 31.846,
+          "p90": 37.459
+        },
+        "vl_attn": {
+          "median": 4.548,
+          "mean": 4.618,
+          "std": 0.891,
+          "p10": 3.717,
+          "p90": 5.31
+        },
+        "sel_or_fps": {
+          "median": 107.3,
+          "mean": 109.822,
+          "std": 12.429,
+          "p10": 97.852,
+          "p90": 126.791
+        },
+        "grip_and_pe": {
+          "median": 6.438,
+          "mean": 6.952,
+          "std": 2.887,
+          "p10": 5.234,
+          "p90": 7.311
+        },
+        "denoise_100": {
+          "median": 2676.198,
+          "mean": 2702.781,
+          "std": 115.661,
+          "p10": 2565.509,
+          "p90": 2889.728
+        },
+        "total_sum": {
+          "median": 2819.748,
+          "mean": 2859.513,
+          "std": 118.954,
+          "p10": 2737.938,
+          "p90": 3068.775
+        },
+        "total_e2e": {
+          "median": 2841.76,
+          "mean": 2839.694,
+          "std": 95.476,
+          "p10": 2736.801,
+          "p90": 2910.237
+        }
+      },
+      "flops": {
+        "clip_gflops": 81.6032,
+        "vl_gflops": 2.5803,
+        "sel_fps_gflops": 0.1623,
+        "grip_pe_gflops": 0.0372,
+        "denoise_1step_gflops": 0.4733,
+        "denoise_100_gflops": 47.3304,
+        "post_clip_total_gflops": 50.1103,
+        "total_gflops": 131.7135
+      },
+      "peak_vram_alloc_mb": 430.5,
+      "peak_vram_reserved_mb": 494.0
+    },
+    "vlm_lod_stage_204_open": {
+      "cond": "vlm_lod_stage_204",
+      "stage_flag": 0,
+      "n_kept": 204,
+      "n_post_fps": 204,
+      "latency_ms": {
+        "clip_backbone": {
+          "median": 33.759,
+          "mean": 34.096,
+          "std": 1.718,
+          "p10": 32.493,
+          "p90": 36.248
+        },
+        "vl_attn": {
+          "median": 4.347,
+          "mean": 4.997,
+          "std": 1.413,
+          "p10": 3.931,
+          "p90": 7.664
+        },
+        "sel_or_fps": {
+          "median": 104.843,
+          "mean": 111.926,
+          "std": 18.935,
+          "p10": 95.697,
+          "p90": 145.757
+        },
+        "grip_and_pe": {
+          "median": 5.806,
+          "mean": 6.332,
+          "std": 1.451,
+          "p10": 5.396,
+          "p90": 7.096
+        },
+        "denoise_100": {
+          "median": 2673.401,
+          "mean": 2694.667,
+          "std": 122.325,
+          "p10": 2545.77,
+          "p90": 2870.157
+        },
+        "total_sum": {
+          "median": 2823.952,
+          "mean": 2852.019,
+          "std": 129.74,
+          "p10": 2702.071,
+          "p90": 3022.437
+        },
+        "total_e2e": {
+          "median": 2804.623,
+          "mean": 2849.037,
+          "std": 154.717,
+          "p10": 2725.81,
+          "p90": 2977.721
+        }
+      },
+      "flops": {
+        "clip_gflops": 81.6032,
+        "vl_gflops": 2.5803,
+        "sel_fps_gflops": 0.1623,
+        "grip_pe_gflops": 0.0372,
+        "denoise_1step_gflops": 0.4733,
+        "denoise_100_gflops": 47.3304,
+        "post_clip_total_gflops": 50.1103,
+        "total_gflops": 131.7135
+      },
+      "peak_vram_alloc_mb": 430.5,
+      "peak_vram_reserved_mb": 494.0
+    },
+    "vlm_lod_stage_204_closed": {
+      "cond": "vlm_lod_stage_204",
+      "stage_flag": 1,
+      "n_kept": 204,
+      "n_post_fps": 204,
+      "latency_ms": {
+        "clip_backbone": {
+          "median": 34.001,
+          "mean": 34.244,
+          "std": 1.623,
+          "p10": 32.715,
+          "p90": 36.362
+        },
+        "vl_attn": {
+          "median": 4.347,
+          "mean": 4.569,
+          "std": 0.987,
+          "p10": 3.812,
+          "p90": 5.107
+        },
+        "sel_or_fps": {
+          "median": 103.038,
+          "mean": 106.78,
+          "std": 13.121,
+          "p10": 94.672,
+          "p90": 121.321
+        },
+        "grip_and_pe": {
+          "median": 6.181,
+          "mean": 7.618,
+          "std": 3.729,
+          "p10": 5.305,
+          "p90": 14.935
+        },
+        "denoise_100": {
+          "median": 2630.717,
+          "mean": 2667.637,
+          "std": 113.198,
+          "p10": 2552.521,
+          "p90": 2847.882
+        },
+        "total_sum": {
+          "median": 2801.951,
+          "mean": 2820.848,
+          "std": 108.854,
+          "p10": 2702.609,
+          "p90": 2988.705
+        },
+        "total_e2e": {
+          "median": 2799.997,
+          "mean": 2826.242,
+          "std": 130.568,
+          "p10": 2699.759,
+          "p90": 3003.732
+        }
+      },
+      "flops": {
+        "clip_gflops": 81.6032,
+        "vl_gflops": 2.5803,
+        "sel_fps_gflops": 0.1545,
+        "grip_pe_gflops": 0.0372,
+        "denoise_1step_gflops": 0.4733,
+        "denoise_100_gflops": 47.3304,
+        "post_clip_total_gflops": 50.1024,
+        "total_gflops": 131.7056
+      },
+      "peak_vram_alloc_mb": 430.5,
+      "peak_vram_reserved_mb": 494.0
+    }
+  }
+}
