@@ -15,9 +15,12 @@ Supports two clean hook paths without modifying third_party/3d_diffuser_actor:
 import re
 import einops
 import torch
+import torch.nn.functional as F
 
 
 V2_KINDS = ("feat_fps", "vlm_lod_fixed", "vlm_lod_stage")
+V3_H1_KINDS = ("pre_vl_fps", "stride2", "vlm_lod_h1", "ms_fixed", "ms_dup")
+VLM_KINDS = ("vlm_lod_fixed", "vlm_lod_stage", "vlm_lod_h1", "ms_fixed", "ms_dup")
 
 
 STATE = {
@@ -46,6 +49,9 @@ def parse_cond(cond: str):
     m_v2 = re.fullmatch(r"(feat_fps|vlm_lod_fixed|vlm_lod_stage)_(\d+)", cond)
     if m_v2:
         return m_v2.group(1), int(m_v2.group(2))
+    m_v3 = re.fullmatch(r"(pre_vl_fps|stride2|vlm_lod_h1|ms_fixed|ms_dup)_(\d+)", cond)
+    if m_v3:
+        return m_v3.group(1), int(m_v3.group(2))
     m_v1 = re.fullmatch(r"(uniform|fps|lod|lodctrl|lodctrlbig)_(\d+)", cond)
     if m_v1:
         return m_v1.group(1), int(m_v1.group(2))
@@ -55,6 +61,16 @@ def parse_cond(cond: str):
 def is_v2_cond(cond: str) -> bool:
     kind, _ = parse_cond(cond)
     return kind in V2_KINDS
+
+
+def is_v3_h1_cond(cond: str) -> bool:
+    kind, _ = parse_cond(cond)
+    return kind in V3_H1_KINDS
+
+
+def needs_vlm_cond(cond: str) -> bool:
+    kind, _ = parse_cond(cond)
+    return kind in VLM_KINDS
 
 
 def _is_single_box(obj) -> bool:
@@ -548,6 +564,282 @@ def select_token_indices(
     return idx_batch, info
 
 
+def select_v3_h1_tokens(
+    model,
+    rgb_feat_map: torch.Tensor,
+    visible_pcd: torch.Tensor,
+    context_feats: torch.Tensor,
+    context: torch.Tensor,
+    context_world: torch.Tensor,
+    cond: str,
+    vlm_ring_boxes=None,
+    vlm_pillar_boxes=None,
+    crit_cap: float = 0.5,
+    seed: int = 0,
+):
+    """H1 (pre-VL) token selection for v3 pilot arms (ZERO oracle reads during selection).
+
+    NOTE: Index/box selection runs under ``torch.no_grad()``, while feature ``torch.gather``
+    (and bilinear ``rgb_feat_map`` upsampling for ``ms_*``) stays OUTSIDE ``no_grad()`` so
+    gradients flow back into the trainable FPN (matching v1 ``select_indices`` + gather).
+
+    Supports:
+      - stride2_<N>:    deterministic 2x2 spatial grid (16x16x4 = 1024)
+      - pre_vl_fps_<N>: deterministic feature-space FPS on FPN res3 context_feats (32x32)
+      - vlm_lod_h1_<N>: Plan A — 32x32 VLM union (ring | pillar, up to crit_cap*N) + uniform bg
+      - ms_fixed_<N>:   Plan B — 128x128 nearest-PCD + bilinear-res3 inside disjoint VLM boxes
+                        (128 ring / 128 pillar via unifROI, unused -> 32x32 uniform ~vlm_32 bg,
+                        coarse raster-sorted tokens placed FIRST so downstream FPS start_idx=0
+                        matches stock)
+      - ms_dup_<N>:     Softmax attention-weight confound control — identical slots/draws/order
+                        to ms_fixed_<N>, except fine tokens copy their parent 32x32 cell's
+                        res3 feature AND bilinear 32x32 coordinate.
+    """
+    kind, budget = parse_cond(cond)
+    assert kind in V3_H1_KINDS, f"Unexpected v3 H1 cond={cond!r}"
+    B, M, C = context_feats.shape
+    N = int(budget)
+    device = context_feats.device
+
+    if kind == "stride2":
+        # Deterministic 2x2 fixed-phase spatial subsampling (32x32 -> 16x16 per camera = 1024 tokens)
+        with torch.no_grad():
+            _, ncam, _, h_map, w_map = rgb_feat_map.shape
+            assert h_map % 2 == 0 and w_map % 2 == 0, f"stride2 requires even H,W; got {(h_map, w_map)}"
+            ys = torch.arange(0, h_map, 2, device=device, dtype=torch.long)
+            xs = torch.arange(0, w_map, 2, device=device, dtype=torch.long)
+            gy, gx = torch.meshgrid(ys, xs, indexing="ij")
+            cam_ids = torch.arange(ncam, device=device, dtype=torch.long)[:, None, None]
+            flat_idx = (cam_ids * (h_map * w_map) + gy[None, :, :] * w_map + gx[None, :, :]).reshape(-1)
+            assert flat_idx.numel() == N, f"stride2_{N} expected {flat_idx.numel()} tokens, got N={N}"
+            idx_batch = flat_idx.unsqueeze(0).expand(B, -1)
+            fine_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+            ring_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+            pil_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+        # Keep gather outside torch.no_grad() so FPN receives gradients (matches v1)
+        out_cf = torch.gather(context_feats, 1, idx_batch.unsqueeze(-1).expand(-1, -1, C))
+        out_ctx = torch.gather(context, 1, idx_batch.unsqueeze(-1).expand(-1, -1, 3))
+        out_w = torch.gather(context_world, 1, idx_batch.unsqueeze(-1).expand(-1, -1, 3))
+        info = {
+            "cond": cond,
+            "hook": "H1",
+            "n_total": int(M),
+            "n_kept": int(N),
+            "n_fine_kept": 0,
+            "n_vlm_ring_kept_exact": 0,
+            "n_vlm_pil_kept_exact": 0,
+        }
+        return out_cf, out_ctx, out_w, info, fine_m0, ring_m0, pil_m0
+
+    if kind == "pre_vl_fps":
+        with torch.no_grad():
+            all_true = torch.ones((B, M), dtype=torch.bool, device=device)
+            sel_list = batched_masked_feature_fps(context_feats.detach(), all_true, N)
+            idx_batch = torch.stack([torch.sort(s).values for s in sel_list], dim=0)
+            fine_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+            ring_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+            pil_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+        # Keep gather outside torch.no_grad() so FPN receives gradients (matches v1)
+        out_cf = torch.gather(context_feats, 1, idx_batch.unsqueeze(-1).expand(-1, -1, C))
+        out_ctx = torch.gather(context, 1, idx_batch.unsqueeze(-1).expand(-1, -1, 3))
+        out_w = torch.gather(context_world, 1, idx_batch.unsqueeze(-1).expand(-1, -1, 3))
+        info = {
+            "cond": cond,
+            "hook": "H1",
+            "n_total": int(M),
+            "n_kept": int(N),
+            "n_fine_kept": 0,
+            "n_vlm_ring_kept_exact": 0,
+            "n_vlm_pil_kept_exact": 0,
+        }
+        return out_cf, out_ctx, out_w, info, fine_m0, ring_m0, pil_m0
+
+    if kind == "vlm_lod_h1":
+        with torch.no_grad():
+            world32 = context_world.detach().float()
+            gen = torch.Generator(device=device)
+            gen.manual_seed(int(seed) & 0xFFFFFFFF)
+            cap = int(round(crit_cap * N))
+            idx_list = []
+            ring_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+            pil_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+            r_raw0, p_raw0 = 0, 0
+            for b in range(B):
+                rb = _vlm_box_for_batch(vlm_ring_boxes, b, B)
+                pb = _vlm_box_for_batch(vlm_pillar_boxes, b, B)
+                assert rb and pb, f"{cond} requires VLM ring & pillar boxes!"
+                mr = in_boxes(world32[b], rb)
+                mp = in_boxes(world32[b], pb) & (~mr)
+                mv = mr | mp
+                fg_pool = torch.nonzero(mv, as_tuple=False).squeeze(-1)
+                bg_pool = torch.nonzero(~mv, as_tuple=False).squeeze(-1)
+                k_fg = min(int(fg_pool.numel()), cap)
+                fg_sel = _rand_choice(fg_pool, k_fg, gen)
+                bg_sel = _rand_choice(bg_pool, N - fg_sel.numel(), gen)
+                idx_b = torch.sort(torch.cat([fg_sel, bg_sel], dim=0)).values
+                if idx_b.numel() < N:
+                    chosen = torch.zeros(M, dtype=torch.bool, device=device)
+                    chosen[idx_b] = True
+                    rem = torch.nonzero(~chosen, as_tuple=False).squeeze(-1)
+                    idx_b = torch.sort(torch.cat([idx_b, _rand_choice(rem, N - idx_b.numel(), gen)])).values
+                idx_list.append(idx_b)
+                if b == 0:
+                    r_raw0 = int(mr.sum().item())
+                    p_raw0 = int(mp.sum().item())
+                    ring_m0 = mr[idx_b]
+                    pil_m0 = mp[idx_b]
+            idx_batch = torch.stack(idx_list, dim=0)
+            fine_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+        # Keep gather outside torch.no_grad() so FPN receives gradients (matches v1)
+        out_cf = torch.gather(context_feats, 1, idx_batch.unsqueeze(-1).expand(-1, -1, C))
+        out_ctx = torch.gather(context, 1, idx_batch.unsqueeze(-1).expand(-1, -1, 3))
+        out_w = torch.gather(context_world, 1, idx_batch.unsqueeze(-1).expand(-1, -1, 3))
+        info = {
+            "cond": cond,
+            "hook": "H1",
+            "n_total": int(M),
+            "n_kept": int(N),
+            "n_fine_kept": 0,
+            "n_vlm_ring_raw": r_raw0,
+            "n_vlm_pil_raw": p_raw0,
+            "n_vlm_ring_kept_exact": int(ring_m0.sum().item()),
+            "n_vlm_pil_kept_exact": int(pil_m0.sum().item()),
+        }
+        return out_cf, out_ctx, out_w, info, fine_m0, ring_m0, pil_m0
+
+    # ms_fixed_<N> or ms_dup_<N>: Multi-scale 128x128 nearest-PCD fine ROI + 32x32 uniform coarse BG
+    fine_res = 128
+    B_, ncam, C_, _, _ = rgb_feat_map.shape
+    assert B_ == B and C_ == C
+    fg_cap = min(256, N // 2)
+    q_ring = fg_cap // 2
+    q_pil = fg_cap - q_ring
+
+    with torch.no_grad():
+        world32 = context_world.detach().float()
+        gen = torch.Generator(device=device)
+        gen.manual_seed(int(seed) & 0xFFFFFFFF)
+
+        # Exact 128x128 surface PCD via nearest (ZERO flying depth-edge jumps)
+        pcd_128 = F.interpolate(
+            visible_pcd.reshape(B * ncam, 3, visible_pcd.shape[-2], visible_pcd.shape[-1]),
+            (fine_res, fine_res),
+            mode="nearest",
+        )
+        pcd_128 = einops.rearrange(
+            pcd_128.reshape(B, ncam, 3, fine_res, fine_res), "b ncam c h w -> b (ncam h w) c"
+        )
+        world_128 = model.unnormalize_pos(pcd_128).float()
+
+        fine_sel_list, bg_sel_list = [], []
+        fine_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+        ring_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+        pil_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+        r_raw0, p_raw0, r_kept0, p_kept0 = 0, 0, 0, 0
+
+        for b in range(B):
+            rb = _vlm_box_for_batch(vlm_ring_boxes, b, B)
+            pb = _vlm_box_for_batch(vlm_pillar_boxes, b, B)
+            assert rb and pb, f"{cond} requires VLM ring & pillar boxes!"
+
+            mr128 = in_boxes(world_128[b], rb)
+            mp128 = in_boxes(world_128[b], pb) & (~mr128)
+            mr32 = in_boxes(world32[b], rb)
+            mp32 = in_boxes(world32[b], pb) & (~mr32)
+            mv32 = mr32 | mp32
+
+            r_pool = torch.nonzero(mr128, as_tuple=False).squeeze(-1)
+            p_pool = torch.nonzero(mp128, as_tuple=False).squeeze(-1)
+            r_sel = _rand_choice(r_pool, min(int(r_pool.numel()), q_ring), gen)
+            p_sel = _rand_choice(p_pool, min(int(p_pool.numel()), q_pil), gen)
+            fine_sel = torch.cat([r_sel, p_sel], dim=0)
+            n_r = int(r_sel.numel())
+            n_p = int(p_sel.numel())
+            n_fine = n_r + n_p
+
+            # Unused ROI slots spill to coarse 32x32 uniform ~vlm_32 background (ZERO tabletop radial fill!)
+            need_bg = N - n_fine
+            bg_pool = torch.nonzero(~mv32, as_tuple=False).squeeze(-1)
+            if need_bg <= bg_pool.numel():
+                bg_sel = torch.sort(_rand_choice(bg_pool, need_bg, gen)).values
+            else:
+                extra = _rand_choice(torch.nonzero(mv32, as_tuple=False).squeeze(-1), need_bg - bg_pool.numel(), gen)
+                bg_sel = torch.sort(torch.cat([bg_pool, extra], dim=0)).values
+
+            fine_sel_list.append(fine_sel)
+            bg_sel_list.append(bg_sel)
+
+            if b == 0:
+                r_raw0 = int(r_pool.numel())
+                p_raw0 = int(p_pool.numel())
+                r_kept0 = n_r
+                p_kept0 = n_p
+                n_bg = int(bg_sel.numel())
+                fine_m0[n_bg:] = True
+                ring_m0[n_bg : n_bg + n_r] = True
+                pil_m0[n_bg + n_r : n_bg + n_fine] = True
+
+    # Differentiable feature upsampling & gather outside torch.no_grad()
+    feats_128 = None
+    if kind == "ms_fixed":
+        feats_128 = F.interpolate(
+            rgb_feat_map.reshape(B * ncam, C, rgb_feat_map.shape[-2], rgb_feat_map.shape[-1]),
+            (fine_res, fine_res),
+            mode="bilinear",
+            align_corners=False,
+        )
+        feats_128 = einops.rearrange(
+            feats_128.reshape(B, ncam, C, fine_res, fine_res), "b ncam c h w -> b (ncam h w) c"
+        )
+
+    out_cf_ls, out_ctx_ls, out_w_ls = [], [], []
+    for b in range(B):
+        bg_sel = bg_sel_list[b]
+        fine_sel = fine_sel_list[b]
+        # Coarse tokens FIRST (stock raster order -> downstream FPS start_idx=0 matches stock!)
+        cf_bg = context_feats[b, bg_sel]
+        ctx_bg = context[b, bg_sel]
+        w_bg = context_world[b, bg_sel]
+
+        if kind == "ms_fixed":
+            cf_fg = feats_128[b, fine_sel]
+            ctx_fg = pcd_128[b, fine_sel]
+            w_fg = world_128[b, fine_sel]
+        else:
+            # ms_dup: map each selected 128x128 pixel to its exact parent 32x32 cell
+            cam_id = fine_sel // (fine_res * fine_res)
+            rem = fine_sel % (fine_res * fine_res)
+            y32 = (rem // fine_res) // 4
+            x32 = (rem % fine_res) // 4
+            parent32 = cam_id * 1024 + y32 * 32 + x32
+            cf_fg = context_feats[b, parent32]
+            ctx_fg = context[b, parent32]
+            w_fg = context_world[b, parent32]
+
+        out_cf_ls.append(torch.cat([cf_bg, cf_fg], dim=0))
+        out_ctx_ls.append(torch.cat([ctx_bg, ctx_fg], dim=0))
+        out_w_ls.append(torch.cat([w_bg, w_fg], dim=0))
+
+    out_cf = torch.stack(out_cf_ls, dim=0)
+    out_ctx = torch.stack(out_ctx_ls, dim=0)
+    out_w = torch.stack(out_w_ls, dim=0)
+    assert out_cf.shape == (B, N, C) and out_ctx.shape == (B, N, 3)
+
+    info = {
+        "cond": cond,
+        "hook": "H1",
+        "fine_res": fine_res,
+        "n_total": int(M),
+        "n_kept": int(N),
+        "n_fine_kept": int(r_kept0 + p_kept0),
+        "n_vlm_ring_raw_128": r_raw0,
+        "n_vlm_pil_raw_128": p_raw0,
+        "n_vlm_ring_kept_exact": r_kept0,
+        "n_vlm_pil_kept_exact": p_kept0,
+    }
+    return out_cf, out_ctx, out_w, info, fine_m0, ring_m0, pil_m0
+
+
 def install(model):
     """Install the minimal-diff token-budget hook (v1 + v2 Hook H2) onto a DiffuserActor instance."""
 
@@ -567,6 +859,80 @@ def install(model):
             STATE["last_world_xyz"] = context_world[0].detach().cpu().numpy()
 
         cond = STATE["cond"]
+        if is_v3_h1_cond(cond):
+            # --- E16 v3 H1 pilot path (pre_vl_fps / vlm_lod_h1 / ms_fixed / ms_dup) ---
+            assert not STATE["bypass_fps"], f"v3 H1 cond={cond!r} expects stock 5x FPS (bypass_fps=False)!"
+            context_feats, context, context_world_kept, info, fine_m0, ring_m0, pil_m0 = select_v3_h1_tokens(
+                model=model,
+                rgb_feat_map=rgb_feats_pyramid[0],
+                visible_pcd=visible_pcd,
+                context_feats=context_feats,
+                context=context,
+                context_world=context_world,
+                cond=cond,
+                vlm_ring_boxes=STATE["vlm_ring"],
+                vlm_pillar_boxes=STATE["vlm_pillar"],
+                crit_cap=STATE["crit_cap"],
+                seed=STATE["seed"],
+            )
+
+            instr_feats = None
+            if model.use_instruction:
+                instr_feats, _ = model.encoder.encode_instruction(instruction)
+                context_feats = model.encoder.vision_language_attention(
+                    context_feats, instr_feats
+                )
+
+            adaln_gripper_feats, _ = model.encoder.encode_curr_gripper(
+                curr_gripper, context_feats, context
+            )
+
+            context_pos = model.encoder.relative_pe_layer(context)
+            cf_t = context_feats.transpose(0, 1)  # (N, B, C)
+            npts, _, ch = cf_t.shape
+            n_fps = max(npts // model.encoder.fps_subsampling_factor, 1)
+            fps_inds = gpu_farthest_point_sampler(
+                context_feats.to(torch.float64), n_fps, start_idx=0
+            )
+            exp_f = fps_inds.unsqueeze(-1).expand(-1, -1, ch)
+            fps_feats = torch.gather(
+                cf_t, 0, einops.rearrange(exp_f, "b npts c -> npts b c")
+            )
+            _, _, ch_p, npos = context_pos.shape
+            exp_p = fps_inds.unsqueeze(-1).unsqueeze(-1).expand(-1, -1, ch_p, npos)
+            fps_pos = torch.gather(context_pos, 1, exp_p)
+
+            fi0 = fps_inds[0]
+            info["n_post_fps"] = int(fi0.numel())
+            info["n_fine_post_fps"] = int(fine_m0[fi0].sum().item())
+            info["n_vlm_ring_post_fps"] = int(ring_m0[fi0].sum().item())
+            info["n_vlm_pil_post_fps"] = int(pil_m0[fi0].sum().item())
+
+            # Post-hoc oracle survival logging ONLY (strictly AFTER selection & FPS!)
+            B = context_world.shape[0]
+            cb0 = _boxes_for_batch(STATE["crit"], 0, B)
+            if cb0:
+                w0_raw = context_world[0].float()
+                w0_kept = context_world_kept[0].float()
+                crit_kept_m = in_boxes(w0_kept, cb0)
+                info["n_crit_raw"] = int(in_boxes(w0_raw, cb0).sum().item())
+                info["n_crit_kept"] = int(crit_kept_m.sum().item())
+                info["n_crit_post_fps"] = int(crit_kept_m[fi0].sum().item())
+            else:
+                info["n_crit_raw"] = 0
+                info["n_crit_kept"] = 0
+                info["n_crit_post_fps"] = 0
+
+            STATE["log"] = info
+            return (
+                context_feats,
+                context,
+                instr_feats,
+                adaln_gripper_feats,
+                fps_feats,
+                fps_pos,
+            )
+
         if is_v2_cond(cond):
             # --- E16 v2 Hook H2: vision-language attention on full 4096 tokens FIRST ---
             instr_feats = None

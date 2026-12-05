@@ -17,6 +17,7 @@ Modes:
 import argparse
 import json
 import os
+import pickle
 import random
 import sys
 import time
@@ -140,8 +141,23 @@ def verify_fps_against_dgl(device: str):
     assert exact, "GPU FPS indices did not match dgl.geometry.farthest_point_sampler!"
 
 
-def load_all_variations_demo(env: RLBenchEnv, task_name: str, ep: int):
-    """Load episode{ep} from <data_dir>/<task>/all_variations/episodes without reading PNGs."""
+def load_all_variations_demo(env: RLBenchEnv, task_name: str, ep: int, data_dir: str | None = None):
+    """Load episode{ep} from <data_dir>/<task>/all_variations/episodes without reading PNGs.
+
+    Falls back to reading low_dim_obs.pkl + variation_number.pkl directly when image directories
+    are absent (e.g. e16_raw_seeds/val, which stores only seed pickles).
+    """
+    if data_dir is not None:
+        ep_dir = os.path.join(data_dir, task_name, "all_variations", "episodes", f"episode{ep}")
+        pkl_obs = os.path.join(ep_dir, "low_dim_obs.pkl")
+        pkl_var = os.path.join(ep_dir, "variation_number.pkl")
+        has_img_dir = os.path.isdir(os.path.join(ep_dir, "front_rgb"))
+        if os.path.isfile(pkl_obs) and os.path.isfile(pkl_var) and not has_img_dir:
+            with open(pkl_obs, "rb") as f:
+                demo = pickle.load(f)
+            with open(pkl_var, "rb") as f:
+                demo.variation_number = int(pickle.load(f))
+            return demo
     demos = env.env.get_demos(
         task_name=task_name,
         variation_number=-1,
@@ -215,10 +231,12 @@ def run_closed_episode(
     device: str,
     vlm_cache_data: dict | None = None,
     vlm_cache_sha256: str | None = None,
+    vlm_split: str = "test",
+    data_dir: str | None = None,
 ):
     seed_all(1000 * rep + ep)
     t0 = time.time()
-    demo = load_all_variations_demo(env, task_str, ep)
+    demo = load_all_variations_demo(env, task_str, ep, data_dir=data_dir)
     var = int(demo.variation_number)
     task.set_variation(var)
     descriptions, obs = task.reset_to_demo(demo)
@@ -230,12 +248,13 @@ def run_closed_episode(
 
     kind, _ = token_budget.parse_cond(cond)
     is_v2 = token_budget.is_v2_cond(cond)
+    uses_vlm = token_budget.needs_vlm_cond(cond)
     tracker = None
-    if kind in ("vlm_lod_fixed", "vlm_lod_stage"):
+    if uses_vlm:
         assert vlm_cache_data is not None, f"{cond} requires --vlm-cache!"
         s0_ring, s0_pil, _ = vlm_tracker.get_vlm_scene_boxes(
             vlm_cache_data,
-            "test",
+            vlm_split,
             ep,
             expected_variation=var,
             expected_descriptions=descriptions,
@@ -281,11 +300,11 @@ def run_closed_episode(
         token_budget.STATE.update(
             cond=cond,
             crit=crit,
-            ctrl=[] if is_v2 else ctrl,
-            ctrlbig=[] if is_v2 else big,
-            vlm_ring=vlm_ring_b if is_v2 else [],
-            vlm_pillar=vlm_pil_b if is_v2 else [],
-            stage_flags=[stage_flag] if is_v2 else None,
+            ctrl=[] if (is_v2 or uses_vlm) else ctrl,
+            ctrlbig=[] if (is_v2 or uses_vlm) else big,
+            vlm_ring=vlm_ring_b if uses_vlm else [],
+            vlm_pillar=vlm_pil_b if uses_vlm else [],
+            stage_flags=[stage_flag] if (is_v2 or uses_vlm) else None,
             crit_cap=crit_cap,
             bypass_fps=bypass_fps,
             seed=step_seed,
@@ -338,7 +357,9 @@ def run_closed_episode(
         "cond": cond,
         "hook": "H2" if is_v2 else "H1",
         "bypass_fps": bool(bypass_fps),
-        "vlm_cache_sha256": vlm_cache_sha256 if kind in ("vlm_lod_fixed", "vlm_lod_stage") else None,
+        "vlm_split": vlm_split,
+        "data_dir": data_dir,
+        "vlm_cache_sha256": vlm_cache_sha256 if uses_vlm else None,
         "rep": int(rep),
         "ep": int(ep),
         "variation": var,
@@ -484,6 +505,7 @@ def main():
     ap.add_argument("--instructions", default=DEFAULT_INSTR)
     ap.add_argument("--bounds-file", default=DEFAULT_BOUNDS)
     ap.add_argument("--vlm-cache", default=os.path.join(HERE, "vlm_grounding_cache.json"))
+    ap.add_argument("--vlm-split", default="test", choices=["train", "val", "test"])
     ap.add_argument("--allow-cond-mismatch", action="store_true")
     ap.add_argument("--fps-factor", type=int, default=5)
     ap.add_argument("--bypass-fps", action="store_true")
@@ -522,7 +544,13 @@ def main():
                         f"Legacy {jsonl_path} lacks 'checkpoint' metadata (assumed {default_ckpt_name!r}); "
                         f"refusing to mix with {ckpt_name!r}. Use a separate --tag per checkpoint!"
                     )
-                done.add((r["cond"], bool(r.get("bypass_fps", False)), int(r["rep"]), int(r["ep"])))
+                done.add((
+                    r["cond"],
+                    bool(r.get("bypass_fps", False)),
+                    r.get("vlm_split", "test"),
+                    int(r["rep"]),
+                    int(r["ep"]),
+                ))
 
     with open(os.path.join(out_dir, "args.json"), "w") as f:
         json.dump(vars(args), f, indent=2)
@@ -534,7 +562,7 @@ def main():
 
     conds = [c.strip() for c in args.conds.split(",") if c.strip()]
     any_v2 = any(token_budget.is_v2_cond(c) for c in conds)
-    needs_vlm = any(token_budget.parse_cond(c)[0] in ("vlm_lod_fixed", "vlm_lod_stage") for c in conds)
+    needs_vlm = any(token_budget.needs_vlm_cond(c) for c in conds)
     if any_v2:
         assert args.bypass_fps, f"v2 conds {conds} require --bypass-fps!"
 
@@ -598,7 +626,7 @@ def main():
     try:
         if args.mode == "smoke":
             ep = episodes[0]
-            demo = load_all_variations_demo(env, args.task, ep)
+            demo = load_all_variations_demo(env, args.task, ep, data_dir=args.data_dir)
             task.set_variation(int(demo.variation_number))
             _, obs = task.reset_to_demo(demo)
             reg = regions.make(args.task, int(demo.variation_number))
@@ -615,6 +643,7 @@ def main():
                     num_history=3, crit_cap=args.crit_cap,
                     bypass_fps=args.bypass_fps, device=args.device,
                     vlm_cache_data=vlm_cache_data, vlm_cache_sha256=vlm_cache_sha256,
+                    vlm_split=args.vlm_split, data_dir=args.data_dir,
                 )
                 with open(os.path.join(out_dir, f"smoke_{cond}.json"), "w") as f:
                     json.dump(rec, f, indent=2)
@@ -642,7 +671,7 @@ def main():
                     succ_cnt = 0
                     ep_cnt = 0
                     for ep in episodes:
-                        key = (cond, bool(args.bypass_fps), int(rep), int(ep))
+                        key = (cond, bool(args.bypass_fps), args.vlm_split, int(rep), int(ep))
                         if key in done:
                             continue
                         rec = run_closed_episode(
@@ -652,6 +681,7 @@ def main():
                             num_history=3, crit_cap=args.crit_cap,
                             bypass_fps=args.bypass_fps, device=args.device,
                             vlm_cache_data=vlm_cache_data, vlm_cache_sha256=vlm_cache_sha256,
+                            vlm_split=args.vlm_split, data_dir=args.data_dir,
                         )
                         rec["checkpoint"] = ckpt_name
                         fout.write(json.dumps(rec) + "\n")

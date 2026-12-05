@@ -1,0 +1,112 @@
+{
+  "device": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "torch_version": "2.4.1+cu118",
+  "batch_size": 1,
+  "traj_len_L": 1,
+  "n_scenes": 5,
+  "warmup": 5,
+  "iters": 20,
+  "vlm_cache_sha256": "b7c7f0e9e1adc725f3a2a887a7e45be50d42c12bf11d16e8487686c2dcd582e4",
+  "conditions": {
+    "dense": {
+      "n_kept": 4096,
+      "n_post_fps": 819,
+      "clip_ms": 14.44,
+      "h1_select_ms": 0.0,
+      "vl_grip_pe_ms": 5.54,
+      "stock_5x_fps_ms": 162.92,
+      "encoder_total_ms": 183.39,
+      "denoise_100_ms": 1894.99,
+      "e2e_true_ms": 2036.29,
+      "peak_vram_mb": 430.5,
+      "flops": {
+        "clip_gflops": 81.6032,
+        "h1_select_gflops": 0.0,
+        "post_enc_gflops": 4.111,
+        "denoise_100_gflops": 419.6215,
+        "post_clip_total_gflops": 423.7325,
+        "total_gflops": 505.3357
+      }
+    },
+    "uniform_1024": {
+      "n_kept": 1024,
+      "n_post_fps": 204,
+      "clip_ms": 20.02,
+      "h1_select_ms": 2.26,
+      "vl_grip_pe_ms": 5.15,
+      "stock_5x_fps_ms": 36.86,
+      "encoder_total_ms": 65.74,
+      "denoise_100_ms": 1718.49,
+      "e2e_true_ms": 1709.5,
+      "peak_vram_mb": 430.5,
+      "flops": {
+        "clip_gflops": 81.6032,
+        "h1_select_gflops": 0.0,
+        "post_enc_gflops": 0.8868,
+        "denoise_100_gflops": 56.8555,
+        "post_clip_total_gflops": 57.7424,
+        "total_gflops": 139.3456
+      }
+    },
+    "stride2_1024": {
+      "n_kept": 1024,
+      "n_post_fps": 204,
+      "clip_ms": 20.0,
+      "h1_select_ms": 0.95,
+      "vl_grip_pe_ms": 5.57,
+      "stock_5x_fps_ms": 35.47,
+      "encoder_total_ms": 62.34,
+      "denoise_100_ms": 1677.57,
+      "e2e_true_ms": 1760.82,
+      "peak_vram_mb": 430.5,
+      "flops": {
+        "clip_gflops": 81.6032,
+        "h1_select_gflops": 0.0,
+        "post_enc_gflops": 0.8868,
+        "denoise_100_gflops": 56.8555,
+        "post_clip_total_gflops": 57.7424,
+        "total_gflops": 139.3456
+      }
+    },
+    "vlm_lod_h1_1024": {
+      "n_kept": 1024,
+      "n_post_fps": 204,
+      "clip_ms": 20.0,
+      "h1_select_ms": 3.23,
+      "vl_grip_pe_ms": 5.4,
+      "stock_5x_fps_ms": 32.27,
+      "encoder_total_ms": 62.85,
+      "denoise_100_ms": 1726.0,
+      "e2e_true_ms": 1668.83,
+      "peak_vram_mb": 430.5,
+      "flops": {
+        "clip_gflops": 81.6032,
+        "h1_select_gflops": 0.0001,
+        "post_enc_gflops": 0.8868,
+        "denoise_100_gflops": 56.8555,
+        "post_clip_total_gflops": 57.7425,
+        "total_gflops": 139.3458
+      }
+    },
+    "pre_vl_fps_1024": {
+      "n_kept": 1024,
+      "n_post_fps": 204,
+      "clip_ms": 18.32,
+      "h1_select_ms": 373.01,
+      "vl_grip_pe_ms": 5.34,
+      "stock_5x_fps_ms": 30.84,
+      "encoder_total_ms": 423.74,
+      "denoise_100_ms": 1575.91,
+      "e2e_true_ms": 2072.7,
+      "peak_vram_mb": 430.5,
+      "flops": {
+        "clip_gflops": 81.6032,
+        "h1_select_gflops": 1.0056,
+        "post_enc_gflops": 0.8868,
+        "denoise_100_gflops": 56.8555,
+        "post_clip_total_gflops": 58.748,
+        "total_gflops": 140.3513
+      }
+    }
+  }
+}

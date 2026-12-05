@@ -203,17 +203,19 @@ def evaluate_val_loss(model, val_loader, cond: str, crit_cap: float, bypass_fps:
         torch.cuda.manual_seed_all(seed)
 
     is_v2 = token_budget.is_v2_cond(cond)
+    is_v3_h1 = token_budget.is_v3_h1_cond(cond)
+    uses_vlm = token_budget.needs_vlm_cond(cond)
     for r in range(repeats):
         for i, batch in enumerate(val_loader):
             B = batch["rgb"].shape[0]
             token_budget.STATE.update(
                 cond=cond,
                 crit=batch["crit_boxes"],
-                ctrl=[] if is_v2 else batch["ctrl_boxes"],
-                ctrlbig=[] if is_v2 else batch["ctrlbig_boxes"],
-                vlm_ring=batch["vlm_ring_boxes"] if is_v2 else [],
-                vlm_pillar=batch["vlm_pillar_boxes"] if is_v2 else [],
-                stage_flags=batch["stage_flags"] if is_v2 else None,
+                ctrl=[] if (is_v2 or is_v3_h1) else batch["ctrl_boxes"],
+                ctrlbig=[] if (is_v2 or is_v3_h1) else batch["ctrlbig_boxes"],
+                vlm_ring=batch["vlm_ring_boxes"] if uses_vlm else [],
+                vlm_pillar=batch["vlm_pillar_boxes"] if uses_vlm else [],
+                stage_flags=batch["stage_flags"] if (is_v2 or uses_vlm) else None,
                 crit_cap=crit_cap,
                 bypass_fps=bypass_fps,
                 seed=10000 * (r + 1) + i,
@@ -270,12 +272,16 @@ def main():
     assert args.quaternion_format == "wxyz", "Official diffuser_actor_peract.pth MUST be fine-tuned with wxyz!"
     kind, _ = token_budget.parse_cond(args.cond)
     is_v2 = token_budget.is_v2_cond(args.cond)
+    is_v3_h1 = token_budget.is_v3_h1_cond(args.cond)
+    uses_vlm = token_budget.needs_vlm_cond(args.cond)
     if is_v2:
         assert args.bypass_fps, f"E16 v2 cond={args.cond!r} requires --bypass-fps!"
+    if is_v3_h1:
+        assert not args.bypass_fps, f"E16 v3 H1 cond={args.cond!r} requires stock 5x FPS (do NOT pass --bypass-fps)!"
 
     vlm_cache_data = None
     vlm_cache_sha256 = None
-    if kind in ("vlm_lod_fixed", "vlm_lod_stage"):
+    if uses_vlm:
         assert args.vlm_cache and os.path.isfile(args.vlm_cache), (
             f"cond={args.cond!r} requires --vlm-cache pointing to frozen vlm_grounding_cache.json!"
         )
@@ -294,7 +300,7 @@ def main():
             f"--resume cond mismatch in {last_ckpt}: checkpoint has cond={ckpt_cond!r}, "
             f"CLI requested cond={args.cond!r}. Use a clean --out-dir per condition!"
         )
-        if is_v2:
+        if is_v2 or is_v3_h1:
             assert bool(resume_state.get("bypass_fps", False)) == bool(args.bypass_fps), (
                 f"--resume bypass_fps mismatch in {last_ckpt}!"
             )
@@ -449,12 +455,12 @@ def main():
         B = batch["rgb"].shape[0]
         token_budget.STATE.update(
             cond=args.cond,
-            crit=[] if is_v2 else batch["crit_boxes"],
-            ctrl=[] if is_v2 else batch["ctrl_boxes"],
-            ctrlbig=[] if is_v2 else batch["ctrlbig_boxes"],
-            vlm_ring=batch["vlm_ring_boxes"] if is_v2 else [],
-            vlm_pillar=batch["vlm_pillar_boxes"] if is_v2 else [],
-            stage_flags=batch["stage_flags"] if is_v2 else None,
+            crit=[] if (is_v2 or is_v3_h1) else batch["crit_boxes"],
+            ctrl=[] if (is_v2 or is_v3_h1) else batch["ctrl_boxes"],
+            ctrlbig=[] if (is_v2 or is_v3_h1) else batch["ctrlbig_boxes"],
+            vlm_ring=batch["vlm_ring_boxes"] if uses_vlm else [],
+            vlm_pillar=batch["vlm_pillar_boxes"] if uses_vlm else [],
+            stage_flags=batch["stage_flags"] if (is_v2 or uses_vlm) else None,
             crit_cap=args.crit_cap,
             bypass_fps=args.bypass_fps,
             seed=args.seed * 1_000_000 + step,
