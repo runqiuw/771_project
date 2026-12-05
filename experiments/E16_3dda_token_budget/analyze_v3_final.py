@@ -77,6 +77,28 @@ def assert_paired(by_cond: Dict[str, Dict[Tuple[int, int], dict]], conds: Sequen
     return ref_keys
 
 
+def exact_cluster_signflip_p(diffs: np.ndarray) -> Tuple[float, int]:
+    """Exact two-sided sign-flip permutation p-value over all 2^nz sign assignments of non-zero clusters."""
+    nz = diffs[np.abs(diffs) > 1e-12]
+    m = int(nz.size)
+    if m == 0:
+        return 1.0, 0
+    obs = abs(float(np.sum(nz)))
+    tol = 1e-12
+    # Chunked exact bitmask enumeration (m <= 25; for m <= 21 runs in <0.1s)
+    total = 1 << m
+    chunk = 1 << 18
+    shifts = np.arange(m, dtype=np.uint32)
+    exceed = 0
+    for start in range(0, total, chunk):
+        end = min(total, start + chunk)
+        masks = np.arange(start, end, dtype=np.uint32)[:, None]
+        signs = np.where((masks >> shifts[None, :]) & 1, 1.0, -1.0)
+        sums = np.abs(signs @ nz)
+        exceed += int(np.sum(sums >= obs - tol))
+    return float(exceed / total), m
+
+
 def paired_stats(
     arm_a: Dict[Tuple[int, int], dict],
     arm_b: Dict[Tuple[int, int], dict],
@@ -84,25 +106,38 @@ def paired_stats(
     n_perm: int = 100000,
     n_boot: int = 20000,
     seed: int = 0,
+    override_b_success: Dict[Tuple[int, int], bool] | None = None,
 ) -> dict:
-    wins = sum(1 for k in keys if bool(arm_a[k]["success"]) and not bool(arm_b[k]["success"]))
-    losses = sum(1 for k in keys if (not bool(arm_a[k]["success"])) and bool(arm_b[k]["success"]))
+    def _succ_b(k: Tuple[int, int]) -> bool:
+        if override_b_success is not None and k in override_b_success:
+            return bool(override_b_success[k])
+        return bool(arm_b[k]["success"])
+
+    wins = sum(1 for k in keys if bool(arm_a[k]["success"]) and not _succ_b(k))
+    losses = sum(1 for k in keys if (not bool(arm_a[k]["success"])) and _succ_b(k))
     p_mc = 1.0 if (wins + losses == 0) else float(
         binomtest(min(wins, losses), wins + losses, 0.5, alternative="two-sided").pvalue
     )
 
     ep_diffs = defaultdict(list)
+    pooled_diffs = []
     for rep, ep in keys:
-        ep_diffs[ep].append(int(bool(arm_a[(rep, ep)]["success"])) - int(bool(arm_b[(rep, ep)]["success"])))
+        k = (rep, ep)
+        d = int(bool(arm_a[k]["success"])) - int(_succ_b(k))
+        ep_diffs[ep].append(d)
+        pooled_diffs.append(d)
     eps = sorted(ep_diffs.keys())
     diffs = np.array([np.mean(ep_diffs[e]) for e in eps], dtype=np.float64)
     obs = float(np.mean(diffs))
+    obs_pooled = float(np.mean(pooled_diffs))
+
+    p_cluster_exact, n_nonzero = exact_cluster_signflip_p(diffs)
 
     rng = np.random.default_rng(seed)
     signs = rng.choice([-1.0, 1.0], size=(n_perm, len(diffs)))
     perm_means = (signs * diffs[None, :]).mean(axis=1)
     exceed = int(np.sum(np.abs(perm_means) >= abs(obs) - 1e-12))
-    p_cluster = float((exceed + 1) / (n_perm + 1))
+    p_cluster_mc = float((exceed + 1) / (n_perm + 1))
 
     boot_idx = rng.integers(0, len(diffs), size=(n_boot, len(diffs)))
     boot_means = diffs[boot_idx].mean(axis=1)
@@ -111,13 +146,16 @@ def paired_stats(
     return {
         "n_paired": len(keys),
         "n_clusters": len(eps),
+        "n_nonzero_clusters": n_nonzero,
         "delta": obs,
         "delta_pp": round(100.0 * obs, 3),
+        "delta_pooled_pp": round(100.0 * obs_pooled, 3),
         "boot_ci95_pp": [round(100.0 * float(ci_lo), 3), round(100.0 * float(ci_hi), 3)],
         "wins": wins,
         "losses": losses,
-        "p_mcnemar": p_mc,
-        "p_cluster": p_cluster,
+        "p_mcnemar_unclustered": p_mc,
+        "p_cluster_exact": p_cluster_exact,
+        "p_cluster_mc": p_cluster_mc,
     }
 
 
@@ -165,6 +203,7 @@ def arm_diagnostics(rows: Dict[Tuple[int, int], dict], keys: Sequence[Tuple[int,
     final_xy_fail_mm = []
     final_xy_fail_place_mm = []
     grasp_yaw_errs = []
+    step2_yaw_errs = []
 
     ep_vlm_latched = 0
     ep_vlm_latched_when_lifted = 0
@@ -172,6 +211,7 @@ def arm_diagnostics(rows: Dict[Tuple[int, int], dict], keys: Sequence[Tuple[int,
 
     tok_kept, tok_post, crit_raw, crit_kept, crit_post = [], [], [], [], []
     step0_crit_post, step4_crit_post = [], []
+    by_step_crit = {st: {"raw": [], "kept": [], "post": []} for st in range(5)}
 
     for k in keys:
         r = rows[k]
@@ -198,6 +238,11 @@ def arm_diagnostics(rows: Dict[Tuple[int, int], dict], keys: Sequence[Tuple[int,
                 n_fail_grasp += 1
 
         for s in steps:
+            if s.get("step") == 2 and "sim" in s:
+                step2_yaw_errs.append(_yaw_err_mod90(
+                    _quat_yaw_deg(s["sim"]["tip_quat"]),
+                    _quat_yaw_deg(s["sim"]["ring_quat"]),
+                ))
             g_open = s.get("raw_gripper_open")
             if g_open is not None and float(g_open) < 0.5:
                 tip_yaw = _quat_yaw_deg(s["sim"]["tip_quat"])
@@ -221,11 +266,17 @@ def arm_diagnostics(rows: Dict[Tuple[int, int], dict], keys: Sequence[Tuple[int,
                 tok_post.append(float(inf["n_post_fps"]))
             if "n_crit_raw" in inf:
                 crit_raw.append(float(inf["n_crit_raw"]))
+                if s.get("step") in by_step_crit:
+                    by_step_crit[s["step"]]["raw"].append(float(inf["n_crit_raw"]))
             if "n_crit_kept" in inf:
                 crit_kept.append(float(inf["n_crit_kept"]))
+                if s.get("step") in by_step_crit:
+                    by_step_crit[s["step"]]["kept"].append(float(inf["n_crit_kept"]))
             if "n_crit_post_fps" in inf:
                 v = float(inf["n_crit_post_fps"])
                 crit_post.append(v)
+                if s.get("step") in by_step_crit:
+                    by_step_crit[s["step"]]["post"].append(v)
                 if s.get("step") == 0:
                     step0_crit_post.append(v)
                 elif s.get("step") == 4:
@@ -256,6 +307,7 @@ def arm_diagnostics(rows: Dict[Tuple[int, int], dict], keys: Sequence[Tuple[int,
         "fail_final_xy_median_mm": _med(final_xy_fail_mm),
         "fail_place_final_xy_median_mm": _med(final_xy_fail_place_mm),
         "grasp_yaw_err_mod90_median_deg": _med(grasp_yaw_errs),
+        "step2_yaw_err_mod90_median_deg": _med(step2_yaw_errs),
         "vlm_held_latch_eps": ep_vlm_latched,
         "vlm_held_latch_rate_pct": round(100.0 * ep_vlm_latched / n, 2),
         "vlm_held_latched_and_lifted": ep_vlm_latched_when_lifted,
@@ -269,6 +321,14 @@ def arm_diagnostics(rows: Dict[Tuple[int, int], dict], keys: Sequence[Tuple[int,
             "n_crit_post_fps_mean": _mean(crit_post),
             "step0_crit_post_fps_mean": _mean(step0_crit_post),
             "step4_crit_post_fps_mean": _mean(step4_crit_post),
+            "by_step_0_4": {
+                str(st): {
+                    "raw_mean": _mean(d["raw"]),
+                    "kept_mean": _mean(d["kept"]),
+                    "post_fps_mean": _mean(d["post"]),
+                }
+                for st, d in by_step_crit.items()
+            },
         },
     }
 
@@ -356,17 +416,53 @@ def main():
     ]
 
     prim_stats = [paired_stats(by_cond[a], by_cond[b], keys, seed=args.seed) for a, b in primary_pairs]
-    holm_p = holm_adjust([r["p_cluster"] for r in prim_stats])
+    holm_exact = holm_adjust([r["p_cluster_exact"] for r in prim_stats])
+    holm_mc = holm_adjust([r["p_cluster_mc"] for r in prim_stats])
     comparisons = {}
-    for (a, b), r, hp in zip(primary_pairs, prim_stats, holm_p):
+    for (a, b), r, hp_ex, hp_mc in zip(primary_pairs, prim_stats, holm_exact, holm_mc):
         r["role"] = "primary"
-        r["p_holm"] = hp
+        r["p_holm_exact"] = hp_ex
+        r["p_holm_mc"] = hp_mc
         comparisons[f"{a}_vs_{b}"] = r
     for a, b in desc_pairs:
         r = paired_stats(by_cond[a], by_cond[b], keys, seed=args.seed)
         r["role"] = "descriptive"
-        r["p_holm"] = None
+        r["p_holm_exact"] = None
+        r["p_holm_mc"] = None
         comparisons[f"{a}_vs_{b}"] = r
+
+    # Pre-registered audit sensitivity analyses for stride2_1024's 5 step-1 workspace-floor mover errors
+    stride2_err_keys = [k for k in keys if by_cond["stride2_1024"][k].get("error") is not None]
+    keys_no_err = [k for k in keys if k not in set(stride2_err_keys)]
+    keys_no_ep0 = [k for k in keys if k[1] != 0]
+    flip_override = {k: True for k in stride2_err_keys}
+    sens_excl_stride = paired_stats(by_cond["vlm_lod_h1_1024"], by_cond["stride2_1024"], keys_no_err, seed=args.seed)
+    sens_excl_unif = paired_stats(by_cond["vlm_lod_h1_1024"], by_cond["uniform_1024"], keys_no_err, seed=args.seed)
+    sens_excl_holm = holm_adjust([sens_excl_stride["p_cluster_exact"], sens_excl_unif["p_cluster_exact"]])
+    sens_excl_stride["p_holm_exact"] = sens_excl_holm[0]
+    sens_excl_unif["p_holm_exact"] = sens_excl_holm[1]
+
+    sens_flip_stride = paired_stats(
+        by_cond["vlm_lod_h1_1024"], by_cond["stride2_1024"], keys, seed=args.seed, override_b_success=flip_override
+    )
+    sens_flip_holm = holm_adjust([sens_flip_stride["p_cluster_exact"], comparisons["vlm_lod_h1_1024_vs_uniform_1024"]["p_cluster_exact"]])
+    sens_flip_stride["p_holm_exact"] = sens_flip_holm[0]
+
+    sensitivity = {
+        "stride2_mover_error_keys": [list(k) for k in stride2_err_keys],
+        "vlm_vs_stride2_exclude_5_errors": sens_excl_stride,
+        "vlm_vs_uniform_on_n70_subset": sens_excl_unif,
+        "vlm_vs_stride2_leave_out_ep0": paired_stats(by_cond["vlm_lod_h1_1024"], by_cond["stride2_1024"], keys_no_ep0, seed=args.seed),
+        "vlm_vs_stride2_flip_5_errors_to_success": sens_flip_stride,
+    }
+
+    # Optional descriptive cross-generation check vs v2 H2 vlm_lod_fixed_204 (confounded; for honest reporting)
+    v2_fixed_path = RUNS / "ft_v2_vlm_lod_fixed_204_step10k" / "episodes.jsonl"
+    if v2_fixed_path.is_file():
+        v2_fixed = load_arm(v2_fixed_path, "vlm_lod_fixed_204", True)
+        v2_desc = paired_stats(by_cond["vlm_lod_h1_1024"], v2_fixed, keys, seed=args.seed)
+        v2_desc["role"] = "descriptive_cross_generation_confounded"
+        sensitivity["v3_vlm_h1_vs_v2_vlm_h2_fixed"] = v2_desc
 
     export_compact_v3_jsonl(by_cond, Path(args.out_jsonl))
     summary = {
@@ -376,11 +472,12 @@ def main():
         "n_clusters": 25,
         "reps": [0, 1, 2],
         "seed": args.seed,
-        "n_perm": 100000,
+        "n_perm_mc": 100000,
         "n_boot": 20000,
         "primary_family": [f"{a}_vs_{b}" for a, b in primary_pairs],
         "arms": diag,
         "comparisons": comparisons,
+        "sensitivity": sensitivity,
     }
     out_json = Path(args.out_json)
     out_json.parent.mkdir(parents=True, exist_ok=True)
@@ -388,8 +485,8 @@ def main():
         json.dump(summary, f, indent=2)
 
     print("\n## E16 v3 Hook H1 Closed-Loop Success Rates (n=75 = 25 eps x 3 reps, step_10000.pth)\n")
-    print("| Condition | Succ / N | SR | 95% Wilson CI | By Rep | Lift% | Place|Lift | Fail(G/P) | CritKept (PostFPS) | VLM Latch |")
-    print("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
+    print("| Condition | Succ / N | SR | 95% Wilson CI | By Rep | Lift% | Place|Lift | Fail(G/P) | Step2 Yaw | CritKept (PostFPS) | VLM Latch |")
+    print("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
     for c in conds:
         d = diag[c]
         lo, hi = d["wilson_ci95_pct"]
@@ -399,20 +496,29 @@ def main():
         print(
             f"| `{c}` | **{d['succ']} / {d['n']}** | **{d['sr_pct']:.1f}%** | `[{lo:.1f}%, {hi:.1f}%]` | "
             f"`{d['by_rep']}` | {d['grasp_lift_rate_pct']:.1f}% | {d['place_given_lift_pct']:.1f}% | "
-            f"{d['n_fail_grasp']}G/{d['n_fail_place']}P | {ck} ({cp}) | {vl} |"
+            f"{d['n_fail_grasp']}G/{d['n_fail_place']}P | {d['step2_yaw_err_mod90_median_deg']:.2f}° | {ck} ({cp}) | {vl} |"
         )
 
-    print("\n## Paired Statistical Tests (25-cluster sign-flip perm n=100k, seed=0, +1)\n")
-    print("| Comparison | Role | Delta | Cluster Boot 95% CI | W / L | Cluster Perm p | Holm-adj p | McNemar p |")
+    print("\n## Paired Statistical Tests (Exact 2^nz cluster sign-flip; MC n=100k seed=0)\n")
+    print("| Comparison | Role | Delta | Cluster Boot 95% CI | W / L | Exact Cluster p | Holm-adj p | Unclustered McNemar p |")
     print("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
     for name, r in comparisons.items():
         a, b = name.split("_vs_")
-        hp = f"**{r['p_holm']:.5f}**" if r["p_holm"] is not None else "—"
+        hp = f"**{r['p_holm_exact']:.5f}**" if r["p_holm_exact"] is not None else "—"
         lo, hi = r["boot_ci95_pp"]
         print(
             f"| `{a}` vs `{b}` | {r['role']} | **{r['delta_pp']:+.1f} pp** | `[{lo:+.1f}, {hi:+.1f}] pp` | "
-            f"`{r['wins']}W / {r['losses']}L` | `{r['p_cluster']:.5f}` | {hp} | `{r['p_mcnemar']:.6g}` |"
+            f"`{r['wins']}W / {r['losses']}L` | `{r['p_cluster_exact']:.5f}` | {hp} | `{r['p_mcnemar_unclustered']:.6g}` |"
         )
+
+    print("\n## Sensitivity & Cross-Gen Checks\n")
+    for k, v in sensitivity.items():
+        if isinstance(v, dict) and "p_cluster_exact" in v:
+            print(
+                f"  {k:44s}: n={v['n_paired']} ({v['n_clusters']}c/{v['n_nonzero_clusters']}nz) "
+                f"delta={v['delta_pp']:+.2f}pp (pooled={v['delta_pooled_pp']:+.2f}pp) "
+                f"W/L={v['wins']}/{v['losses']} p_exact={v['p_cluster_exact']:.5f} p_holm={v.get('p_holm_exact')}"
+            )
 
     print(f"\nExported compact archive -> {args.out_jsonl}")
     print(f"Exported JSON summary    -> {args.out_json}")
