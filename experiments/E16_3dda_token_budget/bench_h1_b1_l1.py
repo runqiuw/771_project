@@ -175,8 +175,10 @@ def _measure_h1_flops(model, sc, cond: str):
 @torch.no_grad()
 def main():
     device = "cuda"
-    cache_dir = Path(f"{ROOT}/runs/E16_3dda_token_budget/v2_step0_test_cache")
-    dat_files = sorted(glob.glob(str(cache_dir / "ep*.dat")))[:5]
+    # Use held-out VAL Step-0 scenes (zero test-set touching)
+    val_dir = Path(f"{ROOT}/data/e16_insert_peg_256/val")
+    dat_files = sorted(glob.glob(str(val_dir / "ep*.dat")))[:5]
+    assert len(dat_files) == 5, f"Expected >=5 VAL .dat files in {val_dir}, got {len(dat_files)}"
     vlm_cache, vlm_sha = vlm_tracker.load_vlm_cache(f"{E16_DIR}/vlm_grounding_cache.json")
     model = load_3dda_model(DEFAULT_CKPT, DEFAULT_BOUNDS, device=device)
     instrs = load_instructions(Path(DEFAULT_INSTR))
@@ -196,73 +198,139 @@ def main():
         ins_t = instrs["insert_onto_square_peg"][var][0].to(device)
         if ins_t.ndim == 2:
             ins_t = ins_t.unsqueeze(0)
-        vr, vp, _ = vlm_tracker.get_vlm_scene_boxes(vlm_cache, split="test", ep_idx=ep, expected_variation=var)
+        vr, vp, _ = vlm_tracker.get_vlm_scene_boxes(vlm_cache, split="val", ep_idx=ep, expected_variation=var)
         scenes.append({
-            "ep": ep, "rgb_01": rgb_01, "pcd_world": pcd_world, "pcd_norm": pcd_norm,
+            "ep": ep, "variation": var, "rgb_01": rgb_01, "pcd_world": pcd_world, "pcd_norm": pcd_norm,
             "grip_in": grip_in, "cg": cg, "instr": ins_t, "vlm_ring": vr, "vlm_pillar": vp,
         })
 
     conds = ["dense", "uniform_1024", "stride2_1024", "vlm_lod_h1_1024", "pre_vl_fps_1024"]
+    n_warmup = 5
+    n_iters = 50
+
     out = {
         "device": torch.cuda.get_device_name(0),
         "torch_version": torch.__version__,
+        "cuda_version": torch.version.cuda,
         "batch_size": 1,
         "traj_len_L": 1,
+        "scene_split": "val",
+        "scene_eps": [s["ep"] for s in scenes],
         "n_scenes": len(scenes),
-        "warmup": 5,
-        "iters": 20,
+        "schedule": "interleaved_round_robin_cyclic_shift",
+        "warmup_rounds": n_warmup,
+        "iters_per_cond": n_iters,
         "vlm_cache_sha256": vlm_sha,
+        "step0_vlm_overhead_disclosure": (
+            "Online Step-0 VLM 2D grounding runs once per episode on 4 initial RGB views "
+            "(~1-3 s API call amortized over all episode steps; cached offline for deterministic "
+            "paired closed-loop eval and not included in per-step policy latency)."
+        ),
         "conditions": {},
     }
 
-    for cond in conds:
-        for w in range(5):
-            _timed_h1_step(model, scenes[w % len(scenes)], cond, w)
-        samps = [_timed_h1_step(model, scenes[it % len(scenes)], cond, it) for it in range(20)]
+    # --- Pass 1: Round-robin warmup + Stage-Breakdown timing (50 iters/cond) ---
+    print(f"[H1-BENCH] Pass 1: Stage-breakdown warmup ({n_warmup} rounds) + timed ({n_iters} rounds, round-robin)...", flush=True)
+    for w in range(n_warmup):
+        order = conds[w % len(conds):] + conds[:w % len(conds)]
+        sc = scenes[w % len(scenes)]
+        for cond in order:
+            _timed_h1_step(model, sc, cond, w)
 
-        # Peak VRAM + true E2E model(..., run_inference=True)
+    stage_samps = {c: [] for c in conds}
+    for it in range(n_iters):
+        order = conds[it % len(conds):] + conds[:it % len(conds)]
+        sc = scenes[it % len(scenes)]
+        for cond in order:
+            stage_samps[cond].append(_timed_h1_step(model, sc, cond, it))
+        if (it + 1) % 10 == 0:
+            print(f"  [Pass 1] completed round {it + 1}/{n_iters}", flush=True)
+
+    # --- Pass 2: Round-robin warmup + True E2E model(..., run_inference=True) (NO empty_cache before loop!) ---
+    print(f"[H1-BENCH] Pass 2: True E2E warmup ({n_warmup} rounds) + timed ({n_iters} rounds, round-robin, no empty_cache)...", flush=True)
+    tmask = torch.zeros((1, 1), dtype=torch.bool, device=device)
+
+    def _run_e2e(sc, cond: str, seed: int) -> float:
+        uses_vlm = token_budget.needs_vlm_cond(cond)
+        token_budget.STATE.update(
+            cond=cond, crit=[], ctrl=[], ctrlbig=[],
+            vlm_ring=[sc["vlm_ring"]] if uses_vlm else [],
+            vlm_pillar=[sc["vlm_pillar"]] if uses_vlm else [],
+            stage_flags=[0] if uses_vlm else None,
+            crit_cap=0.5, bypass_fps=False, seed=seed,
+        )
+        _, ms = _ev_ms(lambda: model(None, tmask, sc["rgb_01"], sc["pcd_world"], sc["instr"], sc["grip_in"], run_inference=True))
+        return ms
+
+    for w in range(n_warmup):
+        order = conds[w % len(conds):] + conds[:w % len(conds)]
+        sc = scenes[w % len(scenes)]
+        for cond in order:
+            _run_e2e(sc, cond, w)
+
+    e2e_samps = {c: [] for c in conds}
+    for it in range(n_iters):
+        order = conds[it % len(conds):] + conds[:it % len(conds)]
+        sc = scenes[it % len(scenes)]
+        for cond in order:
+            e2e_samps[cond].append(_run_e2e(sc, cond, it))
+        if (it + 1) % 10 == 0:
+            print(f"  [Pass 2] completed round {it + 1}/{n_iters}", flush=True)
+
+    # --- Pass 3: Isolated Peak VRAM & Exact FlopCounterMode (outside timing loops) ---
+    print("[H1-BENCH] Pass 3: Isolated Peak VRAM + FlopCounterMode GFLOPs...", flush=True)
+    def _stats(arr):
+        a = np.asarray(arr, dtype=np.float64)
+        p25, p50, p75 = np.percentile(a, [25, 50, 75])
+        return {
+            "median": round(float(p50), 2),
+            "p25": round(float(p25), 2),
+            "p75": round(float(p75), 2),
+            "iqr": round(float(p75 - p25), 2),
+            "mean": round(float(np.mean(a)), 2),
+        }
+
+    for cond in conds:
         torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats()
-        e2e_ms = []
-        tmask = torch.zeros((1, 1), dtype=torch.bool, device=device)
-        uses_vlm = token_budget.needs_vlm_cond(cond)
-        for it in range(20):
-            sc = scenes[it % len(scenes)]
-            token_budget.STATE.update(
-                cond=cond, crit=[], ctrl=[], ctrlbig=[],
-                vlm_ring=[sc["vlm_ring"]] if uses_vlm else [],
-                vlm_pillar=[sc["vlm_pillar"]] if uses_vlm else [],
-                stage_flags=[0] if uses_vlm else None,
-                crit_cap=0.5, bypass_fps=False, seed=it,
-            )
-            _, ms = _ev_ms(lambda: model(None, tmask, sc["rgb_01"], sc["pcd_world"], sc["instr"], sc["grip_in"], run_inference=True))
-            e2e_ms.append(ms)
+        _run_e2e(scenes[0], cond, 0)
         peak_mb = round(float(torch.cuda.max_memory_allocated() / (1024 ** 2)), 1)
         flops = _measure_h1_flops(model, scenes[0], cond)
 
-        med = lambda k: round(float(np.median([s[k] for s in samp_list])), 2)
-        samp_list = samps
+        samps = stage_samps[cond]
+        metrics = [
+            "clip_ms", "h1_select_ms", "vl_grip_pe_ms", "stock_5x_fps_ms",
+            "encoder_total_ms", "denoise_100_ms", "e2e_sum_ms",
+        ]
+        dist = {m: _stats([s[m] for s in samps]) for m in metrics}
+        dist["e2e_true_ms"] = _stats(e2e_samps[cond])
+
         entry = {
             "n_kept": samps[0]["n_kept"],
             "n_post_fps": samps[0]["n_post_fps"],
-            "clip_ms": med("clip_ms"),
-            "h1_select_ms": med("h1_select_ms"),
-            "vl_grip_pe_ms": med("vl_grip_pe_ms"),
-            "stock_5x_fps_ms": med("stock_5x_fps_ms"),
-            "encoder_total_ms": med("encoder_total_ms"),
-            "denoise_100_ms": med("denoise_100_ms"),
-            "e2e_true_ms": round(float(np.median(e2e_ms)), 2),
+            "clip_ms": dist["clip_ms"]["median"],
+            "h1_select_ms": dist["h1_select_ms"]["median"],
+            "vl_grip_pe_ms": dist["vl_grip_pe_ms"]["median"],
+            "stock_5x_fps_ms": dist["stock_5x_fps_ms"]["median"],
+            "encoder_total_ms": dist["encoder_total_ms"]["median"],
+            "denoise_100_ms": dist["denoise_100_ms"]["median"],
+            "e2e_sum_ms": dist["e2e_sum_ms"]["median"],
+            "e2e_true_ms": dist["e2e_true_ms"]["median"],
+            "iqr_ms": {k: v["iqr"] for k, v in dist.items()},
+            "dist_ms": dist,
             "peak_vram_mb": peak_mb,
             "flops": flops,
         }
         out["conditions"][cond] = entry
         print(
             f"[H1-BENCH] {cond:16s} ({entry['n_kept']:4d}->{entry['n_post_fps']:3d}) | "
-            f"CLIP={entry['clip_ms']:5.1f} sel={entry['h1_select_ms']:5.1f} "
-            f"VLG={entry['vl_grip_pe_ms']:4.1f} FPS5x={entry['stock_5x_fps_ms']:5.1f} "
-            f"Enc={entry['encoder_total_ms']:5.1f} Diff={entry['denoise_100_ms']:6.1f} | "
-            f"E2E={entry['e2e_true_ms']:6.1f}ms | GF={flops['total_gflops']:6.2f} "
-            f"(postCLIP={flops['post_clip_total_gflops']:6.2f}) | VRAM={peak_mb}MB",
+            f"CLIP={entry['clip_ms']:5.1f} (IQR {entry['iqr_ms']['clip_ms']:4.1f}) "
+            f"sel={entry['h1_select_ms']:5.1f} VLG={entry['vl_grip_pe_ms']:4.1f} "
+            f"FPS5x={entry['stock_5x_fps_ms']:5.1f} | "
+            f"Enc={entry['encoder_total_ms']:5.1f} (IQR {entry['iqr_ms']['encoder_total_ms']:4.1f}) "
+            f"Diff={entry['denoise_100_ms']:6.1f} | "
+            f"E2E={entry['e2e_true_ms']:6.1f}ms (IQR {entry['iqr_ms']['e2e_true_ms']:5.1f}) | "
+            f"GF={flops['total_gflops']:6.2f} (postCLIP={flops['post_clip_total_gflops']:6.2f}) | VRAM={peak_mb}MB",
             flush=True,
         )
 
