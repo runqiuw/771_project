@@ -62,13 +62,33 @@ COLOR_ZH = {
 SCHEMES = [
     {
         "id": "vlm_lod_h1_1024",
-        "name": "vlm_lod_h1_1024 (v3 主方法)",
+        "name": "vlm_lod_h1_1024 (v3 主方法 · 25%)",
         "short": "vlm_lod_h1",
         "hook": "H1",
         "ckpt": RUNS / "ft_ckpts_v3/vlm_lod_h1_1024/step_10000.pth",
         "sr": "57.3%",
         "color": "#10b981",
-        "note": "零 Oracle · Hook H1 (1024→204) · VLM 3D框必保 + 背景均匀补齐 + 原生 5× FPS",
+        "note": "零 Oracle · Hook H1 (1024→204) · VLM 3D框必保 + 随机背景正则 + 原生 5× FPS",
+    },
+    {
+        "id": "vlm_checker_2048",
+        "name": "vlm_checker_2048 (50% VLM+棋盘格)",
+        "short": "vlm_chk2048",
+        "hook": "H1",
+        "ckpt": RUNS / "ft_ckpts_v3_2048/vlm_checker_2048/step_10000.pth",
+        "sr": "48.0%",
+        "color": "#14b8a6",
+        "note": "零 Oracle · Hook H1 (2048→409) · VLM 3D框必保 + 确定性棋盘格背景 + 原生 5× FPS",
+    },
+    {
+        "id": "checker_2048",
+        "name": "checker_2048 (50% 纯棋盘格)",
+        "short": "checker2048",
+        "hook": "H1",
+        "ckpt": RUNS / "ft_ckpts_v3_2048/checker_2048/step_10000.pth",
+        "sr": "52.0%",
+        "color": "#84cc16",
+        "note": "确定性 50% 棋盘格下采样 · Hook H1 (2048→409) · 无任务先验",
     },
     {
         "id": "lod_1024",
@@ -225,6 +245,45 @@ def run_scheme_on_cases(scheme: dict, cases_raw: List[dict], instrs: dict, devic
                 gy, gx = torch.meshgrid(ys, xs, indexing="ij")
                 cam_ids = torch.arange(4, device=device, dtype=torch.long)[:, None, None]
                 idx_h1 = (cam_ids * 1024 + gy[None, :, :] * 32 + gx[None, :, :]).reshape(-1)
+            elif cond == "checker_2048":
+                yy, xx = torch.meshgrid(
+                    torch.arange(32, device=device, dtype=torch.long),
+                    torch.arange(32, device=device, dtype=torch.long),
+                    indexing="ij",
+                )
+                ys, xs = torch.nonzero(((yy + xx) % 2) == 0, as_tuple=True)
+                cam_ids = torch.arange(4, device=device, dtype=torch.long)[:, None]
+                idx_h1 = (cam_ids * 1024 + ys[None, :] * 32 + xs[None, :]).reshape(-1)
+            elif cond == "vlm_checker_2048":
+                yy, xx = torch.meshgrid(
+                    torch.arange(32, device=device, dtype=torch.long),
+                    torch.arange(32, device=device, dtype=torch.long),
+                    indexing="ij",
+                )
+                ys, xs = torch.nonzero(((yy + xx) % 2) == 0, as_tuple=True)
+                cam_ids = torch.arange(4, device=device, dtype=torch.long)[:, None]
+                chk_idx = (cam_ids * 1024 + ys[None, :] * 32 + xs[None, :]).reshape(-1)
+                chk_mask = torch.zeros(4096, dtype=torch.bool, device=device)
+                chk_mask[chk_idx] = True
+                w32 = cw_full[0].detach().float()
+                mr = token_budget.in_boxes(w32, vr_box)
+                mp = token_budget.in_boxes(w32, vp_box) & (~mr)
+                mv = mr | mp
+                def _det_sub(pool, k):
+                    if k <= 0: return pool[:0]
+                    if pool.numel() <= k: return pool
+                    pos = torch.linspace(0, pool.numel() - 1, steps=k, device=device).round().long()
+                    return pool[pos]
+                fg_pool = torch.nonzero(mv, as_tuple=False).squeeze(-1)
+                fg_sel = _det_sub(fg_pool, min(int(fg_pool.numel()), 1024))
+                need = 2048 - int(fg_sel.numel())
+                bg_chk = torch.nonzero((~mv) & chk_mask, as_tuple=False).squeeze(-1)
+                if bg_chk.numel() >= need:
+                    bg_sel = _det_sub(bg_chk, need)
+                else:
+                    rem = torch.nonzero((~mv) & (~chk_mask), as_tuple=False).squeeze(-1)
+                    bg_sel = torch.cat([bg_chk, _det_sub(rem, need - int(bg_chk.numel()))], dim=0)
+                idx_h1 = torch.sort(torch.cat([fg_sel, bg_sel], dim=0)).values
             elif cond == "vlm_lod_h1_1024":
                 w32 = cw_full[0].detach().float()
                 gen = torch.Generator(device=device)
@@ -661,8 +720,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       <div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <h1>E16 · 3D 真实点云分布交互查看器</h1>
-          <span class="badge badge-ok">15 个真实多阶段 Case · 7 种方案</span>
-          <span class="badge">真实 step_10000.pth 编码器输出</span>
+          <span class="badge badge-ok">15 个真实多阶段 Case · 9 种方案</span>
+          <span class="badge">真实 step_10000.pth 编码器输出（含 25% / 50% / 100% 三档）</span>
         </div>
         <p class="sub">
           可拖拽旋转 / 滚轮缩放 / 同步双屏对比 · 直接核验 Hook H1（1024 输入池）与 Post-FPS（204 解码器真实输入）的 3D 空间密度差异
@@ -788,7 +847,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <!-- All 7 Schemes Quantitative Comparison Table (Current Case + 5-Episode Mean) -->
     <div class="card">
       <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-        <h2 style="margin:0;font-size:14.5px;" id="tbl-title">全部 7 种方案量化对比</h2>
+        <h2 style="margin:0;font-size:14.5px;" id="tbl-title">全部 9 种方案量化对比</h2>
         <span class="badge mono" id="tbl-sub"></span>
       </div>
       <div class="tbl-wrap" id="cmp-table-wrap"></div>
@@ -1354,7 +1413,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     function renderComparisonTable(dec) {
       const stageKey = st.stage === "fps" ? "fps_stats" : "h1_stats";
       const stageLabel = st.stage === "fps" ? "Post-FPS 解码器 (204 / 819 点)" : "Hook H1 入口 (1024 / 4096 点)";
-      document.getElementById("tbl-title").textContent = `全部 7 种方案点云分布量化对比（当前：ep${String(st.ep).padStart(2,"0")} Step ${st.step}）`;
+      document.getElementById("tbl-title").textContent = `全部 9 种方案点云分布量化对比（当前：ep${String(st.ep).padStart(2,"0")} Step ${st.step}）`;
       document.getElementById("tbl-sub").textContent = `${stageLabel} · 含 5 组场景同阶段均值`;
 
       const sameStepCases = DATA.cases.filter(c => c.step === st.step);

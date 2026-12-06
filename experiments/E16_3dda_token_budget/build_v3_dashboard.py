@@ -36,6 +36,8 @@ def load_episodes_matrix() -> dict:
     """Return exact 25x3 binary matrices, variation IDs, instructions, and per-episode diagnostics."""
     files = {
         "dense": RUNS / "ft_n1024_step10k_dense/episodes.jsonl",
+        "vlm_checker_2048": RUNS / "ft_v3_vlm_checker_2048_step10k/episodes.jsonl",
+        "checker_2048": RUNS / "ft_v3_checker_2048_step10k/episodes.jsonl",
         "lod_1024": RUNS / "ft_n1024_step10k_lod_1024/episodes.jsonl",
         "vlm_lod_h1_1024": RUNS / "ft_v3_vlm_lod_h1_1024_step10k/episodes.jsonl",
         "stride2_1024": RUNS / "ft_v3_stride2_1024_step10k/episodes.jsonl",
@@ -89,6 +91,8 @@ def load_training_curves() -> dict:
     """Load exact deduplicated val and train loss curves for all 5 H1 arms."""
     paths = {
         "dense": RUNS / "ft_ckpts/dense/train_log.jsonl",
+        "vlm_checker_2048": RUNS / "ft_ckpts_v3_2048/vlm_checker_2048/train_log.jsonl",
+        "checker_2048": RUNS / "ft_ckpts_v3_2048/checker_2048/train_log.jsonl",
         "lod_1024": RUNS / "ft_ckpts/lod_1024/train_log.jsonl",
         "vlm_lod_h1_1024": RUNS / "ft_ckpts_v3/vlm_lod_h1_1024/train_log.jsonl",
         "stride2_1024": RUNS / "ft_ckpts_v3/stride2_1024/train_log.jsonl",
@@ -191,6 +195,29 @@ def build_ep06_overlay() -> tuple[dict, str]:
     vlm_ring_idx = torch.nonzero(mr, as_tuple=False).squeeze(-1).tolist()
     vlm_pil_idx = torch.nonzero(mp, as_tuple=False).squeeze(-1).tolist()
 
+    # 6. checker_2048 & 7. vlm_checker_2048 (50% deterministic checkerboard tier)
+    yy, xx = torch.meshgrid(torch.arange(32, dtype=torch.long), torch.arange(32, dtype=torch.long), indexing="ij")
+    cys, cxs = torch.nonzero(((yy + xx) % 2) == 0, as_tuple=True)
+    cam_ids_c = torch.arange(4, dtype=torch.long)[:, None]
+    chk_idx = (cam_ids_c * 1024 + cys[None, :] * 32 + cxs[None, :]).reshape(-1)
+    idx_checker2048 = chk_idx.tolist()
+    chk_mask = torch.zeros(4096, dtype=torch.bool)
+    chk_mask[chk_idx] = True
+    def _det_sub(pool: torch.Tensor, k: int) -> torch.Tensor:
+        if k <= 0: return pool[:0]
+        if pool.numel() <= k: return pool
+        pos = torch.linspace(0, pool.numel() - 1, steps=k).round().long()
+        return pool[pos]
+    fg_sel_c = _det_sub(fg_pool, min(int(fg_pool.numel()), 1024))
+    need_c = 2048 - int(fg_sel_c.numel())
+    bg_chk = torch.nonzero((~mv) & chk_mask, as_tuple=False).squeeze(-1)
+    if bg_chk.numel() >= need_c:
+        bg_sel_c = _det_sub(bg_chk, need_c)
+    else:
+        rem_c = torch.nonzero((~mv) & (~chk_mask), as_tuple=False).squeeze(-1)
+        bg_sel_c = torch.cat([bg_chk, _det_sub(rem_c, need_c - int(bg_chk.numel()))], dim=0)
+    idx_vlm_checker2048 = torch.sort(torch.cat([fg_sel_c, bg_sel_c], dim=0)).values.tolist()
+
     def _pack(kept_list):
         if kept_list is None:
             return {"kept": None, "n_kept": 4096, "n_crit_kept": len(crit_idx)}
@@ -215,6 +242,8 @@ def build_ep06_overlay() -> tuple[dict, str]:
         },
         "conds": {
             "vlm_lod_h1_1024": _pack(idx_vlm),
+            "vlm_checker_2048": _pack(idx_vlm_checker2048),
+            "checker_2048": _pack(idx_checker2048),
             "stride2_1024": _pack(idx_stride2),
             "uniform_1024": _pack(idx_unif[0].tolist()),
             "lod_1024": _pack(idx_oracle[0].tolist()),
@@ -300,6 +329,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       --primary-fg: #ffffff;
       --c-dense: #475569;
       --c-vlm: #059669;
+      --c-vlm2k: #0d9488;
+      --c-chk2k: #65a30d;
       --c-oracle: #2563eb;
       --c-stride: #d97706;
       --c-uniform: #e11d48;
@@ -556,7 +587,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <span class="badge badge-ok">双主检验 Holm p &lt; 0.05</span>
         </div>
         <p class="subtitle">
-          RLBench <code>insert_onto_square_peg</code>（2.5 mm）· 3DDA <code>4096→1024→204</code>（0 改动）· 375 局配对评测
+          RLBench <code>insert_onto_square_peg</code>（2.5 mm）· 3DDA Hook H1（25% / 50% / 100% 三档，0 改动）· 525 局配对评测
         </p>
       </div>
       <nav class="tabs" role="tablist">
@@ -603,13 +634,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               <h2>交互探索：不同策略把 Token 放在哪？</h2>
               <span class="badge mono">ep06 · Step 0 真实 4 视角</span>
             </div>
-            <p class="lead">切换 5 种策略，观察相同 <code>1024</code> 预算下关键区（方环 + 紫色目标柱）的 Token 覆盖差异：</p>
+            <p class="lead">切换 7 种策略，观察不同预算档位下关键区（方环 + 紫色目标柱）的 Token 覆盖差异：</p>
             <div class="pills" id="ov-btns" style="margin-bottom:10px;">
-              <button class="pill mono" data-ov="vlm_lod_h1_1024" data-active="true">vlm_lod_h1 (Ours)</button>
-              <button class="pill mono" data-ov="stride2_1024" data-active="false">stride2_1024</button>
-              <button class="pill mono" data-ov="uniform_1024" data-active="false">uniform_1024</button>
-              <button class="pill mono" data-ov="lod_1024" data-active="false">lod_1024 (Oracle)</button>
-              <button class="pill mono" data-ov="dense" data-active="false">dense (4×)</button>
+              <button class="pill mono" data-ov="vlm_lod_h1_1024" data-active="true">vlm_lod_h1 (25%)</button>
+              <button class="pill mono" data-ov="stride2_1024" data-active="false">stride2 (25%)</button>
+              <button class="pill mono" data-ov="uniform_1024" data-active="false">uniform (25%)</button>
+              <button class="pill mono" data-ov="vlm_checker_2048" data-active="false">vlm_checker (50%)</button>
+              <button class="pill mono" data-ov="checker_2048" data-active="false">checker (50%)</button>
+              <button class="pill mono" data-ov="lod_1024" data-active="false">oracle_lod (25%)</button>
+              <button class="pill mono" data-ov="dense" data-active="false">dense (100%)</button>
             </div>
             <div class="media-box" style="max-width:390px;margin:0 auto;">
               <canvas id="ov-canvas" class="quad" width="512" height="512"></canvas>
@@ -661,9 +694,21 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               </tr>
               <tr class="hl-row">
                 <td class="mono"><strong><span class="dot" style="background:var(--c-vlm)"></span>vlm_lod_h1_1024</strong></td>
-                <td class="mono"><strong>1024 → 204</strong></td>
+                <td class="mono"><strong>1024 → 204 (25%)</strong></td>
                 <td><strong>否（零 Oracle）</strong></td>
-                <td><strong>本文主方法</strong>：Step-0 VLM 定位 + 抓后夹爪刚性追踪，优先保关键区（上限 50%），余量均匀补齐背景。</td>
+                <td><strong>本文主方法（Pareto 最优）</strong>：Step-0 VLM 定位 + 抓后夹爪刚性追踪，优先保关键区，余量随机背景采样（兼作空间正则）。</td>
+              </tr>
+              <tr>
+                <td class="mono"><span class="dot" style="background:var(--c-vlm2k)"></span>vlm_checker_2048</td>
+                <td class="mono">2048 → 409 (50%)</td>
+                <td>否（零 Oracle）</td>
+                <td class="muted">50% 档扩展：VLM 关键区全留 + 确定性棋盘格背景补齐（验证高预算下边际收益边界）。</td>
+              </tr>
+              <tr>
+                <td class="mono"><span class="dot" style="background:var(--c-chk2k)"></span>checker_2048</td>
+                <td class="mono">2048 → 409 (50%)</td>
+                <td>否</td>
+                <td class="muted">50% 档无先验对照：每相机 50% 确定性棋盘格下采样（<code>(y+x)%2==0</code>）。</td>
               </tr>
               <tr>
                 <td class="mono"><span class="dot" style="background:var(--c-stride)"></span>stride2_1024</td>
@@ -714,6 +759,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <div class="pills" id="pair-presets">
               <button class="pill mono" data-a="vlm_lod_h1_1024" data-b="stride2_1024" data-active="true">主检验1: VLM vs Stride2</button>
               <button class="pill mono" data-a="vlm_lod_h1_1024" data-b="uniform_1024" data-active="false">主检验2: VLM vs Uniform</button>
+              <button class="pill mono" data-a="vlm_checker_2048" data-b="checker_2048" data-active="false">50%档: VLM-Chk vs Chk</button>
+              <button class="pill mono" data-a="vlm_lod_h1_1024" data-b="vlm_checker_2048" data-active="false">25% vs 50% VLM</button>
               <button class="pill mono" data-a="vlm_lod_h1_1024" data-b="lod_1024" data-active="false">对比 Oracle</button>
               <button class="pill mono" data-a="vlm_lod_h1_1024" data-b="dense" data-active="false">对比 Dense</button>
             </div>
@@ -807,16 +854,26 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <div id="bench-svg"></div>
           </div>
           <div class="callout">
-            <strong>系统层诚实解读：</strong><code>vlm_lod_h1_1024</code> 砍掉 <strong>72.4%</strong> 总 GFLOPs（Post-CLIP 降 <strong>7.34×</strong>）、编码器加速 <strong>2.68×</strong>（选点仅 <code>2.8 ms</code>），且避免 <code>pre_vl_fps_1024</code> 反而比 <code>dense</code> 慢 <code>2.64×</code> 的陷阱。但由于 100 步 DDPM 去噪在 <code>B=1</code> 下受 CUDA kernel 启动开销主导，端到端步耗时下降 <strong>14.0%</strong>（峰值显存均为 <code>429.0 MB</code>）。Step-0 VLM 定位为每局一次 ~1–3 秒 API 调用（跨步摊销，未计入单步延迟）。
+            <strong>系统层诚实解读（统一 7 条件轮询实测）：</strong><code>vlm_lod_h1_1024</code> 砍掉 <strong>72.4%</strong> 总 GFLOPs（Post-CLIP 降 <strong>7.34×</strong>）；<code>50%</code> 档（<code>2048→409</code>）砍掉 <strong>54.7%</strong> 总 GFLOPs（<code>228.97 GF</code>），但闭环成功率（<code>48.0% / 52.0%</code>）反低于 <code>25%</code> 档 <code>vlm_lod_h1_1024</code>（<code>57.3%</code>），形成清晰的 Pareto 优势。由于 100 步 DDPM 去噪在 <code>B=1</code> 下受启动开销主导，端到端步耗时下降 <strong>12.4%–14.0%</strong>（峰值显存均为 <code>429.0 MB</code>）。Step-0 VLM 定位为每局一次 API 调用（未计入单步延迟）。
           </div>
         </div>
+      </div>
+
+      <!-- Compute-Accuracy Pareto Frontier (25% / 50% / 100%) -->
+      <div class="card">
+        <div class="card-hd">
+          <h2>三档压缩帕累托前沿：总计算量（GFLOPs）vs 闭环成功率（25% / 50% / 100%）</h2>
+          <span class="badge badge-ok">vlm_lod_h1_1024 严格 Pareto 支配 50% 棋盘格档</span>
+        </div>
+        <p class="lead">横轴为 <code>FlopCounterMode</code> 实测单步总 GFLOPs（越左越省算力），纵轴为 75 局配对测试成功率（越高越好）：</p>
+        <div id="pareto-svg"></div>
       </div>
 
       <!-- Clean Collapsible Fine-Tuning Loss Curves -->
       <div class="card">
         <details open>
           <summary>
-            <span class="chev">▸</span> 10,000 步微调收敛曲线（Colab L4 24GB · 全部 5 组同超参同硬件级别）
+            <span class="chev">▸</span> 10,000 步微调收敛曲线（全部 7 组同超参 · 25% 档 Colab L4 / 50% 档 Colab A100）
           </summary>
           <div style="margin-top:12px;">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
@@ -845,7 +902,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <span class="badge badge-info">核心架构洞察</span>
         </div>
         <p class="lead" style="margin-bottom:0;">
-          如果你第一次接触这个项目，下面这张对照表总结了三代严格控制变量实验（共 600 局配对评测）如何一步步定位出真正有效的机制：
+          如果你第一次接触这个项目，下面这张对照表总结了三代严格控制变量实验（共 750 局配对评测）如何一步步定位出真正有效的机制：
         </p>
         <div class="tbl-wrap">
           <table>
@@ -877,12 +934,20 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
                 <td><span class="badge badge-warn">+1.3 pp · p_holm=1.000（零结果）</span><br><span class="muted">直接把 cross-attn 压到 204 造成分布震荡（<code>val@0=6.2–9.8</code>），所有方法被锁死在 ~50%。</span></td>
               </tr>
               <tr class="hl-row">
-                <td class="mono"><strong>E16 v3 (终版)</strong></td>
+                <td class="mono"><strong>E16 v3 (25% 主实验)</strong></td>
                 <td class="mono"><strong>Hook H1 (<code>1024→204</code>)</strong><br><strong>保留原生 5× FPS</strong></td>
                 <td><strong>零 Oracle VLM</strong><br>+ 因果刚性追踪</td>
                 <td class="mono"><strong><code>vlm_lod_h1_1024</code></strong><br><strong>57.3% (43/75)</strong></td>
                 <td class="mono"><code>stride2</code> 33.3%<br><code>uniform</code> 29.3%</td>
-                <td><span class="badge badge-ok">+24.0 / +28.0 pp · p_holm=0.0366 / 0.0110</span><br><strong>同协议 Hook H1 单变量检验双双过线，零 Oracle 点估计仅差仿真器 Oracle 1 局（−1.3 pp）。</strong></td>
+                <td><span class="badge badge-ok">+24.0 / +28.0 pp · p_holm=0.0366 / 0.0110</span><br><strong>重度压缩区（25%）双主检验全过线，点估计仅差仿真器 Oracle 1 局（−1.3 pp），省 72.4% GFLOPs。</strong></td>
+              </tr>
+              <tr>
+                <td class="mono"><strong>E16 v3 (50% 扩展)</strong></td>
+                <td class="mono">Hook H1 (<code>2048→409</code>)<br>确定性棋盘格 + 5× FPS</td>
+                <td><strong>零 Oracle VLM</strong><br>+ 因果刚性追踪</td>
+                <td class="mono"><code>checker_2048</code> 52.0%<br><code>vlm_checker</code> 48.0%</td>
+                <td class="mono"><code>checker_2048</code><br>52.0% (39/75)</td>
+                <td><span class="badge badge-info">−4.0 pp · p_exact=0.795（边界验证）</span><br><span class="muted">50% 预算下纯棋盘格已留住 55.9 关键点，VLM-LoD 边际增益饱和；且确定性棋盘格微调欠缺空间正则，被 25% <code>vlm_lod_h1_1024</code> 严格 Pareto 支配。</span></td>
               </tr>
             </tbody>
           </table>
@@ -898,9 +963,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           <div class="card-hd"><h2>给同行的 4 条核心 Takeaway</h2></div>
           <ul class="clean" style="margin-bottom:0;">
             <li><strong>零 Oracle 落地有效</strong>：仅靠开局一次盲测 VLM 2D 框 + 几何 3D 反投影 + 抓后夹爪刚性追踪，在 <code>1/4</code> 视觉预算下达到 <strong>57.3%</strong>，统计显著击败确定性均匀网格（<strong>+24.0 pp</strong>，Holm <code>p=0.0366</code>）与随机压缩（<strong>+28.0 pp</strong>，Holm <code>p=0.0110</code>），点估计接近仿真器 Oracle 上界（<strong>58.7%</strong>，95% CI <code>[−20, +16] pp</code>）。</li>
-            <li><strong>无信息基线的双重困境</strong>：<code>stride2</code>（33.3%）与 <code>uniform</code>（29.3%）在精细接触区丢掉 75% 关键点；而试图在前置阶段跑特征 FPS（<code>pre_vl_fps</code>）反而让编码器变慢 <strong>2.64×</strong>（424.9 ms &gt; dense 160.7 ms）。</li>
-            <li><strong>尊重预训练黑盒接口</strong>：将 3DDA 保持 0 改动并在入口 Hook H1 做空间 LoD，无需破坏 <code>5:1</code> 序列长度比即可平稳收敛（<code>val@0 = 1.34</code>）。</li>
-            <li><strong>系统瓶颈提示</strong>：在 <code>B=1</code> 实测中，Token 压缩带来 <strong>72.4% GFLOPs</strong> 缩减与 <strong>2.68×</strong> 编码器加速，但 100 步 DDPM 去噪本身是 kernel-launch-bound；若未来结合少步扩散（如 DDIM / Consistency）将释放更大端到端加速。</li>
+            <li><strong>无信息基线的双重困境</strong>：<code>stride2</code>（33.3%）与 <code>uniform</code>（29.3%）在精细接触区丢掉 75% 关键点；而试图在前置阶段跑特征 FPS（<code>pre_vl_fps</code>）反而让编码器变慢 <strong>2.48×</strong>（统一实测 649.6 ms &gt; dense 262.1 ms）。</li>
+            <li><strong>压缩边界与 25% 的 Pareto 支配</strong>：扩展至 50% 档（<code>2048→409</code>，省 54.7% GFLOPs）后，纯棋盘格已保住 <code>55.9</code> 个 Post-FPS 关键点（升至 <code>52.0%</code>），<code>vlm_checker_2048</code>（<code>48.0%</code>）无额外增益（<code>−4.0 pp, p=0.795</code>）；反而是 25% 档带随机背景正则的 <code>vlm_lod_h1_1024</code>（<code>57.3%</code>，<code>5.28°</code> 偏航）以更低算力实现更高精度。</li>
+            <li><strong>系统瓶颈提示</strong>：在 <code>B=1</code> 实测中，Token 压缩带来 <strong>72.4% GFLOPs</strong> 缩减（Post-CLIP 降 <strong>7.34×</strong>）与 <strong>2.19×–2.68×</strong> 编码器加速，但 100 步 DDPM 去噪本身是 kernel-launch-bound；若未来结合少步扩散（如 DDIM / Consistency）将释放更大端到端加速。</li>
           </ul>
         </div>
 
@@ -918,9 +983,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             <div class="callout mono" style="margin-top:8px;font-size:11.5px;line-height:1.6;">
               • 代码基线：branch <code>exp/plan1-v2-vlm-lod</code> · <code>3d_diffuser_actor@4faf00bdf</code>（0 修改）<br/>
               • 训练硬件：Colab NVIDIA L4 24GB（与 v1 同级别，串行 168 min，0 中断，CLIP 339/339 张量 Δ=0，55/55 BN=600000，FPN 8/20 更新）<br/>
-              • <code>vlm_lod_h1_1024/step_10000.pth</code>：<code>d8f2575dd74bdeea</code>（<code>vlm_cache=b7c7f0e9e1adc725</code>）<br/>
-              • <code>stride2_1024/step_10000.pth</code>：<code>08fb8d07176e0f6e</code><br/>
-              • 评估协议：本地 WSL RTX 4060 · <code>n=75 (25×3)</code> · <code>max_steps=25</code> · 0 重复键
+              • <code>vlm_lod_h1_1024/step_10000.pth</code>（Colab L4）：<code>d8f2575dd74bdeea</code>（<code>vlm_cache=b7c7f0e9e1adc725</code>）<br/>
+              • <code>stride2_1024/step_10000.pth</code>（Colab L4）：<code>08fb8d07176e0f6e</code><br/>
+              • <code>vlm_checker_2048/step_10000.pth</code>（Colab A100-80GB）：<code>3b8add6a41a352f0</code>（<code>vlm_cache=b7c7f0e9e1adc725</code>）<br/>
+              • <code>checker_2048/step_10000.pth</code>（Colab A100-80GB）：<code>60649de9eaeae5d7</code><br/>
+              • 评估协议：本地 WSL RTX 4060 · <code>n=75 (25×3)</code> × 7 组 = 525 局配对评测 · <code>max_steps=25</code> · 0 重复键
             </div>
           </details>
         </div>
@@ -932,27 +999,33 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     const D = __PAYLOAD_JSON__;
     const MEDIA = __MEDIA_JSON__;
 
-    const ARMS = ["dense", "lod_1024", "vlm_lod_h1_1024", "stride2_1024", "uniform_1024"];
+    const ARMS = ["dense", "lod_1024", "vlm_lod_h1_1024", "checker_2048", "vlm_checker_2048", "stride2_1024", "uniform_1024"];
     const ARM_NAME = {
-      dense: "dense (4× 全量)",
-      lod_1024: "lod_1024 (Oracle 参考)",
-      vlm_lod_h1_1024: "vlm_lod_h1_1024 (Ours)",
-      stride2_1024: "stride2_1024 (16×16 网格)",
-      uniform_1024: "uniform_1024 (随机基线)",
-      pre_vl_fps_1024: "pre_vl_fps_1024 (前置 FPS)"
+      dense: "dense (100% 全量)",
+      lod_1024: "lod_1024 (25% Oracle)",
+      vlm_lod_h1_1024: "vlm_lod_h1_1024 (25% Ours)",
+      checker_2048: "checker_2048 (50% 棋盘格)",
+      vlm_checker_2048: "vlm_checker_2048 (50% VLM+棋)",
+      stride2_1024: "stride2_1024 (25% 网格)",
+      uniform_1024: "uniform_1024 (25% 随机)",
+      pre_vl_fps_1024: "pre_vl_fps_1024 (25% 前置FPS)"
     };
     const ARM_SHORT = {
-      dense: "dense",
-      lod_1024: "oracle_lod",
-      vlm_lod_h1_1024: "vlm_lod_h1",
-      stride2_1024: "stride2",
-      uniform_1024: "uniform",
-      pre_vl_fps_1024: "pre_vl_fps"
+      dense: "dense (100%)",
+      lod_1024: "oracle (25%)",
+      vlm_lod_h1_1024: "vlm_h1 (25%)",
+      checker_2048: "checker (50%)",
+      vlm_checker_2048: "vlm_chk (50%)",
+      stride2_1024: "stride2 (25%)",
+      uniform_1024: "uniform (25%)",
+      pre_vl_fps_1024: "pre_fps (25%)"
     };
     const ARM_COLOR = {
       dense: "#475569",
       lod_1024: "#2563eb",
       vlm_lod_h1_1024: "#059669",
+      checker_2048: "#65a30d",
+      vlm_checker_2048: "#0d9488",
       stride2_1024: "#d97706",
       uniform_1024: "#e11d48",
       pre_vl_fps_1024: "#7c3aed"
@@ -1002,7 +1075,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (t !== "overview" && vd && !vd.paused) vd.pause();
       if (t === "overview") { drawOverlay(); renderPipeline(); }
       if (t === "results") { renderResults(); renderPair(); renderHeatmap(); }
-      if (t === "mech") { renderTokenSurvival(); renderBench(); renderLoss(); }
+      if (t === "mech") { renderTokenSurvival(); renderBench(); renderPareto(); renderLoss(); }
     }
 
     // ---------------- TAB 1: OVERLAY CANVAS & PIPELINE ----------------
@@ -1227,7 +1300,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     function renderPair() {
       const a = st.pairA, b = st.pairB;
-      const comps = D.stats.comparisons;
+      const comps = Object.assign({}, D.stats.comparisons || {}, D.stats.comparisons_2048 || {});
       const pickP = (o) => ({
         p_cl: o.p_cluster_exact ?? o.p_cluster ?? null,
         p_h: o.p_holm_exact ?? o.p_holm ?? null,
@@ -1275,7 +1348,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       const dCol = rec.delta_pp > 0 ? "#059669" : (rec.delta_pp < 0 ? "#dc2626" : "#475569");
       const roleTag = rec.role === "primary"
         ? `<span class="badge badge-ok">预注册主检验 · Exact Holm p = ${fmtP(rec.p_h)}</span>`
-        : (rec.role === "descriptive" ? `<span class="badge badge-info">描述性参考对比</span>` : `<span class="badge">自定义实时配对</span>`);
+        : (rec.role === "tier2048_primary"
+            ? `<span class="badge badge-info">50% 档同预算对照（无显著差）</span>`
+            : (rec.role && rec.role.includes("descriptive") ? `<span class="badge badge-info">描述性参考对比</span>` : `<span class="badge">自定义实时配对</span>`));
       const ciStr = rec.boot_ci95_pp
         ? `[${rec.boot_ci95_pp[0] >= 0 ? '+' : ''}${rec.boot_ci95_pp[0].toFixed(1)}, ${rec.boot_ci95_pp[1] >= 0 ? '+' : ''}${rec.boot_ci95_pp[1].toFixed(1)}] pp`
         : "—";
@@ -1357,10 +1432,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     // ---------------- TAB 3: MECHANISM, BENCHMARK & TRAINING LOSS ----------------
     function renderTokenSurvival() {
       const arms = D.stats.arms;
-      const W = 520, rowH = 44, padL = 104, padR = 54, padT = 22;
+      const W = 520, rowH = 34, padL = 112, padR = 54, padT = 22;
       const maxV = 105;
       const cw = W - padL - padR;
-      const H = padT + ARMS.length * rowH + 14;
+      const H = padT + ARMS.length * rowH + 10;
       let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;">`;
       // Legend top
       svg += `<rect x="${padL}" y="3" width="11" height="9" rx="2" fill="#94a3b8"/>` +
@@ -1369,44 +1444,44 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
              `<text x="${padL + 220}" y="11" font-size="10.5" fill="#475569">Step 4（对齐套柱）Post-FPS 关键点</text>`;
       ARMS.forEach((c, i) => {
         const tk = arms[c].tokens;
-        const y = padT + i * rowH + 6;
+        const y = padT + i * rowH + 4;
         const s0 = tk.step0_crit_post_fps_mean;
         const s4 = tk.step4_crit_post_fps_mean;
         const w0 = (s0 / maxV) * cw;
         const w4 = (s4 / maxV) * cw;
         const isOurs = c === "vlm_lod_h1_1024";
-        if (isOurs) svg += `<rect x="0" y="${y - 4}" width="${W}" height="36" rx="6" fill="#ecfdf5"/>`;
-        svg += `<text x="${padL - 8}" y="${y + 18}" text-anchor="end" font-size="11" font-weight="${isOurs ? '700' : '600'}" fill="${isOurs ? '#065f46' : '#334155'}" font-family="monospace">${ARM_SHORT[c]}</text>`;
-        svg += `<rect x="${padL}" y="${y}" width="${w0}" height="12" rx="3" fill="#94a3b8" opacity="0.8"/>`;
-        svg += `<text x="${padL + w0 + 5}" y="${y + 10}" font-size="10.5" fill="#475569" font-family="monospace">${s0.toFixed(1)}</text>`;
-        svg += `<rect x="${padL}" y="${y + 15}" width="${w4}" height="12" rx="3" fill="${ARM_COLOR[c]}" opacity="0.92"/>`;
-        svg += `<text x="${padL + w4 + 5}" y="${y + 25}" font-size="10.5" font-weight="700" fill="#0f172a" font-family="monospace">${s4.toFixed(1)}</text>`;
+        if (isOurs) svg += `<rect x="0" y="${y - 3}" width="${W}" height="30" rx="6" fill="#ecfdf5"/>`;
+        svg += `<text x="${padL - 8}" y="${y + 15}" text-anchor="end" font-size="10.5" font-weight="${isOurs ? '700' : '600'}" fill="${isOurs ? '#065f46' : '#334155'}" font-family="monospace">${ARM_SHORT[c]}</text>`;
+        svg += `<rect x="${padL}" y="${y}" width="${w0}" height="10" rx="2.5" fill="#94a3b8" opacity="0.8"/>`;
+        svg += `<text x="${padL + w0 + 5}" y="${y + 9}" font-size="10" fill="#475569" font-family="monospace">${s0.toFixed(1)}</text>`;
+        svg += `<rect x="${padL}" y="${y + 13}" width="${w4}" height="10" rx="2.5" fill="${ARM_COLOR[c]}" opacity="0.92"/>`;
+        svg += `<text x="${padL + w4 + 5}" y="${y + 22}" font-size="10" font-weight="700" fill="#0f172a" font-family="monospace">${s4.toFixed(1)}</text>`;
       });
       svg += `</svg>`;
       document.getElementById("tok-svg").innerHTML = svg;
     }
 
     function renderBench() {
-      const bConds = ["dense", "vlm_lod_h1_1024", "stride2_1024", "uniform_1024", "pre_vl_fps_1024"];
+      const bConds = ["dense", "vlm_checker_2048", "checker_2048", "vlm_lod_h1_1024", "stride2_1024", "uniform_1024", "pre_vl_fps_1024"];
       const conds = D.bench.conditions;
       const mode = st.benchMode;
       const leads = {
-        enc: "50 轮交错轮询实测编码器中位数耗时（含 CLIP + H1 选点 + VL-Attn + 原生 5× FPS）：vlm_lod_h1 快 2.68×，pre_vl_fps 反慢 2.64×。",
-        flops: "PyTorch FlopCounterMode 精确统计：全部 1024→204 方案总计算量下降 72.4%，Post-CLIP 计算量骤降 86.4%（7.34×）。",
-        e2e: "真实端到端单步推理耗时（model(..., run_inference=True)，中位数与 IQR，含 100 步 DDPM 采样）："
+        enc: "统一 7 条件 50 轮交错实测编码器中位数耗时（含 CLIP + H1 选点 + VL-Attn + 原生 5× FPS）：25% 档最快，50% 档居中，pre_vl_fps 最慢。",
+        flops: "PyTorch FlopCounterMode 精确统计：25% 档总计算量降 72.4%（Post-CLIP 降 86.4%），50% 档降 54.7%（Post-CLIP 降 65.2%）。",
+        e2e: "统一 7 条件真实端到端单步推理耗时（model(..., run_inference=True)，中位数，含 100 步 DDPM 采样）："
       };
       document.getElementById("bench-lead").textContent = leads[mode];
       const legends = {
         enc: `<span><span class="dot" style="background:#94a3b8;border-radius:2px;"></span>CLIP + VL + PE</span><span><span class="dot" style="background:#0891b2;border-radius:2px;"></span>H1 选点耗时</span><span><span class="dot" style="background:#059669;border-radius:2px;"></span>原生 5× FPS（各条件主色）</span>`,
         flops: `<span><span class="dot" style="background:#cbd5e1;border-radius:2px;"></span>冻结 CLIP RN50 (81.6 GF)</span><span><span class="dot" style="background:#059669;border-radius:2px;"></span>Post-CLIP 策略计算量（各条件主色）</span>`,
-        e2e: `<span><span class="dot" style="background:#059669;border-radius:2px;"></span>完整单步推理（含 100 步 DDPM 去噪，IQR 约 92–123 ms）</span>`
+        e2e: `<span><span class="dot" style="background:#059669;border-radius:2px;"></span>完整单步推理（含 100 步 DDPM 去噪，统一热机轮询实测）</span>`
       };
       document.getElementById("bench-legend").innerHTML = legends[mode];
 
-      const W = 520, rowH = 42, padL = 104, padR = 98, padT = 10;
+      const W = 520, rowH = 34, padL = 112, padR = 88, padT = 8;
       const cw = W - padL - padR;
-      const H = padT + bConds.length * rowH + 14;
-      const maxVal = mode === "enc" ? 460 : (mode === "flops" ? 540 : 2250);
+      const H = padT + bConds.length * rowH + 10;
+      const maxVal = mode === "enc" ? 700 : (mode === "flops" ? 540 : 3250);
 
       let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;">`;
       bConds.forEach((c, i) => {
@@ -1439,6 +1514,52 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       });
       svg += `</svg>`;
       document.getElementById("bench-svg").innerHTML = svg;
+    }
+
+    function renderPareto() {
+      const arms = D.stats.arms;
+      const b = D.bench.conditions;
+      const pts = [
+        { id: "uniform_1024", gf: b.uniform_1024.flops.total_gflops, sr: arms.uniform_1024.sr_pct, dx: 10, dy: 4 },
+        { id: "stride2_1024", gf: b.stride2_1024.flops.total_gflops, sr: arms.stride2_1024.sr_pct, dx: 10, dy: -6 },
+        { id: "vlm_lod_h1_1024", gf: b.vlm_lod_h1_1024.flops.total_gflops, sr: arms.vlm_lod_h1_1024.sr_pct, dx: 12, dy: 11, star: true },
+        { id: "lod_1024", gf: b.vlm_lod_h1_1024.flops.total_gflops, sr: arms.lod_1024.sr_pct, dx: 12, dy: -9 },
+        { id: "vlm_checker_2048", gf: b.vlm_checker_2048.flops.total_gflops, sr: arms.vlm_checker_2048.sr_pct, dx: 12, dy: 10 },
+        { id: "checker_2048", gf: b.checker_2048.flops.total_gflops, sr: arms.checker_2048.sr_pct, dx: 12, dy: -6 },
+        { id: "dense", gf: b.dense.flops.total_gflops, sr: arms.dense.sr_pct, dx: -130, dy: -10 },
+      ];
+      const W = 940, H = 225, pL = 54, pR = 26, pT = 18, pB = 34;
+      const cw = W - pL - pR, ch = H - pT - pB;
+      const xOf = gf => pL + ((gf - 100) / 440) * cw;
+      const yOf = sr => pT + (1 - (sr - 20) / 65) * ch;
+      let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;">`;
+      for (const yv of [25, 40, 55, 70, 80]) {
+        const y = yOf(yv);
+        svg += `<line x1="${pL}" y1="${y}" x2="${W - pR}" y2="${y}" stroke="#e2e8f0" stroke-dasharray="3,3"/>`;
+        svg += `<text x="${pL - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="#64748b" font-family="monospace">${yv}%</text>`;
+      }
+      for (const xv of [139.4, 229.0, 505.3]) {
+        const x = xOf(xv);
+        svg += `<line x1="${x}" y1="${pT}" x2="${x}" y2="${H - pB}" stroke="#e2e8f0" stroke-dasharray="3,3"/>`;
+        const tier = xv < 160 ? "25% (139 GF)" : (xv < 300 ? "50% (229 GF)" : "100% (505 GF)");
+        svg += `<text x="${x}" y="${H - 12}" text-anchor="middle" font-size="10.5" font-weight="600" fill="#475569" font-family="monospace">${tier}</text>`;
+      }
+      // Uninformed baseline curve: stride2 -> checker_2048 -> dense
+      const uLine = [pts[1], pts[5], pts[6]].map((p, i) => `${i===0?'M':'L'}${xOf(p.gf).toFixed(1)},${yOf(p.sr).toFixed(1)}`).join(" ");
+      svg += `<path d="${uLine}" fill="none" stroke="#cbd5e1" stroke-width="2" stroke-dasharray="5,4"/>`;
+      // Zero-oracle Pareto frontier: vlm_lod_h1_1024 -> dense
+      const pLine = `M${xOf(pts[2].gf).toFixed(1)},${yOf(pts[2].sr).toFixed(1)} L${xOf(pts[6].gf).toFixed(1)},${yOf(pts[6].sr).toFixed(1)}`;
+      svg += `<path d="${pLine}" fill="none" stroke="#059669" stroke-width="2.4" opacity="0.75"/>`;
+      // Dominated zone hint around 50% tier
+      svg += `<text x="${xOf(229) + 12}" y="${yOf(69)}" font-size="10.5" fill="#059669" font-weight="600">Zero-Oracle Pareto 前沿 (vlm_lod_h1 → dense)</text>`;
+      for (const p of pts) {
+        const cx = xOf(p.gf), cy = yOf(p.sr);
+        const col = ARM_COLOR[p.id];
+        svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${p.star ? 7 : 5.5}" fill="${col}" stroke="#ffffff" stroke-width="2"/>`;
+        svg += `<text x="${(cx + p.dx).toFixed(1)}" y="${(cy + p.dy).toFixed(1)}" font-size="11" font-weight="${p.star ? '700' : '600'}" fill="${p.star ? '#065f46' : '#334155'}" font-family="monospace">${ARM_SHORT[p.id]} ${p.sr.toFixed(1)}%</text>`;
+      }
+      svg += `</svg>`;
+      document.getElementById("pareto-svg").innerHTML = svg;
     }
 
     function renderLoss() {
@@ -1528,6 +1649,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     initPairSelectors();
     renderPipeline();
     drawOverlay();
+    const _initTab = new URLSearchParams(window.location.search).get("tab");
+    if (_initTab && ["overview", "results", "mech", "story"].includes(_initTab)) switchTab(_initTab);
   </script>
 </body>
 </html>

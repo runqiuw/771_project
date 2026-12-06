@@ -333,11 +333,15 @@ def arm_diagnostics(rows: Dict[Tuple[int, int], dict], keys: Sequence[Tuple[int,
     }
 
 
-def export_compact_v3_jsonl(by_cond: Dict[str, Dict[Tuple[int, int], dict]], out_path: Path) -> None:
-    """Export compact 150-row archive (the 2 new v3 H1 arms) into results/ for git version control."""
+def export_compact_v3_jsonl(
+    by_cond: Dict[str, Dict[Tuple[int, int], dict]],
+    out_path: Path,
+    conds_to_export: Sequence[str] = ("stride2_1024", "vlm_lod_h1_1024"),
+) -> None:
+    """Export compact paired archive into results/ for git version control."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as fout:
-        for cond in ("stride2_1024", "vlm_lod_h1_1024"):
+        for cond in conds_to_export:
             for key in sorted(by_cond[cond].keys()):
                 r = by_cond[cond][key]
                 steps = r.get("steps", [])
@@ -386,7 +390,10 @@ def main():
     ap.add_argument("--oracle-jsonl", default=str(RUNS / "ft_n1024_step10k_lod_1024" / "episodes.jsonl"))
     ap.add_argument("--stride2-jsonl", default=str(RUNS / "ft_v3_stride2_1024_step10k" / "episodes.jsonl"))
     ap.add_argument("--vlm-h1-jsonl", default=str(RUNS / "ft_v3_vlm_lod_h1_1024_step10k" / "episodes.jsonl"))
+    ap.add_argument("--vlm-checker-2048-jsonl", default=str(RUNS / "ft_v3_vlm_checker_2048_step10k" / "episodes.jsonl"))
+    ap.add_argument("--checker-2048-jsonl", default=str(RUNS / "ft_v3_checker_2048_step10k" / "episodes.jsonl"))
     ap.add_argument("--out-jsonl", default=str(HERE / "results" / "insert_peg_v3_step10000.jsonl"))
+    ap.add_argument("--out-2048-jsonl", default=str(HERE / "results" / "insert_peg_v3_2048_step10000.jsonl"))
     ap.add_argument("--out-json", default=str(HERE / "results" / "v3_stats_summary.json"))
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
@@ -399,9 +406,16 @@ def main():
         "lod_1024": load_arm(Path(args.oracle_jsonl), "lod_1024", False),
     }
     conds = ["dense", "uniform_1024", "stride2_1024", "vlm_lod_h1_1024", "lod_1024"]
-    keys = assert_paired(by_cond, conds)
+    has_2048 = Path(args.vlm_checker_2048_jsonl).is_file() and Path(args.checker_2048_jsonl).is_file()
+    if has_2048:
+        by_cond["vlm_checker_2048"] = load_arm(Path(args.vlm_checker_2048_jsonl), "vlm_checker_2048", False)
+        by_cond["checker_2048"] = load_arm(Path(args.checker_2048_jsonl), "checker_2048", False)
+        conds_all = ["dense", "vlm_checker_2048", "checker_2048", "lod_1024", "vlm_lod_h1_1024", "stride2_1024", "uniform_1024"]
+    else:
+        conds_all = list(conds)
+    keys = assert_paired(by_cond, conds_all)
 
-    diag = {c: arm_diagnostics(by_cond[c], keys) for c in conds}
+    diag = {c: arm_diagnostics(by_cond[c], keys) for c in conds_all}
 
     primary_pairs = [
         ("vlm_lod_h1_1024", "stride2_1024"),
@@ -464,7 +478,25 @@ def main():
         v2_desc["role"] = "descriptive_cross_generation_confounded"
         sensitivity["v3_vlm_h1_vs_v2_vlm_h2_fixed"] = v2_desc
 
-    export_compact_v3_jsonl(by_cond, Path(args.out_jsonl))
+    comparisons_2048 = {}
+    if has_2048:
+        pairs_2048 = [
+            ("vlm_checker_2048", "checker_2048", "tier2048_primary"),
+            ("vlm_checker_2048", "vlm_lod_h1_1024", "tier2048_descriptive"),
+            ("vlm_checker_2048", "dense", "tier2048_descriptive"),
+            ("checker_2048", "stride2_1024", "tier2048_descriptive"),
+            ("checker_2048", "vlm_lod_h1_1024", "tier2048_descriptive"),
+            ("checker_2048", "dense", "tier2048_descriptive"),
+        ]
+        for a, b, role in pairs_2048:
+            r = paired_stats(by_cond[a], by_cond[b], keys, seed=args.seed)
+            r["role"] = role
+            r["p_holm_exact"] = None
+            r["p_holm_mc"] = None
+            comparisons_2048[f"{a}_vs_{b}"] = r
+        export_compact_v3_jsonl(by_cond, Path(args.out_2048_jsonl), ("vlm_checker_2048", "checker_2048"))
+
+    export_compact_v3_jsonl(by_cond, Path(args.out_jsonl), ("stride2_1024", "vlm_lod_h1_1024"))
     summary = {
         "task": "insert_onto_square_peg",
         "protocol": "Hook H1 (bypass_fps=False, stock 5x FPS, step_10000.pth)",
@@ -477,6 +509,7 @@ def main():
         "primary_family": [f"{a}_vs_{b}" for a, b in primary_pairs],
         "arms": diag,
         "comparisons": comparisons,
+        "comparisons_2048": comparisons_2048,
         "sensitivity": sensitivity,
     }
     out_json = Path(args.out_json)
@@ -487,19 +520,19 @@ def main():
     print("\n## E16 v3 Hook H1 Closed-Loop Success Rates (n=75 = 25 eps x 3 reps, step_10000.pth)\n")
     print("| Condition | Succ / N | SR | 95% Wilson CI | By Rep | Lift% | Place|Lift | Fail(G/P) | Step2 Yaw | CritKept (PostFPS) | VLM Latch |")
     print("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
-    for c in conds:
+    for c in conds_all:
         d = diag[c]
         lo, hi = d["wilson_ci95_pct"]
         ck = d["tokens"]["n_crit_kept_mean"]
         cp = d["tokens"]["n_crit_post_fps_mean"]
-        vl = f"{d['vlm_held_latch_eps']}/75 ({d['vlm_held_latch_rate_pct']:.1f}%)" if "vlm_lod" in c else "—"
+        vl = f"{d['vlm_held_latch_eps']}/75 ({d['vlm_held_latch_rate_pct']:.1f}%)" if ("vlm_" in c) else "—"
         print(
             f"| `{c}` | **{d['succ']} / {d['n']}** | **{d['sr_pct']:.1f}%** | `[{lo:.1f}%, {hi:.1f}%]` | "
             f"`{d['by_rep']}` | {d['grasp_lift_rate_pct']:.1f}% | {d['place_given_lift_pct']:.1f}% | "
             f"{d['n_fail_grasp']}G/{d['n_fail_place']}P | {d['step2_yaw_err_mod90_median_deg']:.2f}° | {ck} ({cp}) | {vl} |"
         )
 
-    print("\n## Paired Statistical Tests (Exact 2^nz cluster sign-flip; MC n=100k seed=0)\n")
+    print("\n## Paired Statistical Tests — 25% Tier (Exact 2^nz cluster sign-flip; MC n=100k seed=0)\n")
     print("| Comparison | Role | Delta | Cluster Boot 95% CI | W / L | Exact Cluster p | Holm-adj p | Unclustered McNemar p |")
     print("| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
     for name, r in comparisons.items():
@@ -510,6 +543,18 @@ def main():
             f"| `{a}` vs `{b}` | {r['role']} | **{r['delta_pp']:+.1f} pp** | `[{lo:+.1f}, {hi:+.1f}] pp` | "
             f"`{r['wins']}W / {r['losses']}L` | `{r['p_cluster_exact']:.5f}` | {hp} | `{r['p_mcnemar_unclustered']:.6g}` |"
         )
+
+    if comparisons_2048:
+        print("\n## Paired Statistical Tests — 50% Tier (2048 -> 409, Exact 2^nz cluster sign-flip)\n")
+        print("| Comparison | Role | Delta | Cluster Boot 95% CI | W / L | Exact Cluster p | Unclustered McNemar p |")
+        print("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |")
+        for name, r in comparisons_2048.items():
+            a, b = name.split("_vs_")
+            lo, hi = r["boot_ci95_pp"]
+            print(
+                f"| `{a}` vs `{b}` | {r['role']} | **{r['delta_pp']:+.1f} pp** | `[{lo:+.1f}, {hi:+.1f}] pp` | "
+                f"`{r['wins']}W / {r['losses']}L` | `{r['p_cluster_exact']:.5f}` | `{r['p_mcnemar_unclustered']:.6g}` |"
+            )
 
     print("\n## Sensitivity & Cross-Gen Checks\n")
     for k, v in sensitivity.items():

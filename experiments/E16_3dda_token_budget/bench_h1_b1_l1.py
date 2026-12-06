@@ -204,7 +204,15 @@ def main():
             "grip_in": grip_in, "cg": cg, "instr": ins_t, "vlm_ring": vr, "vlm_pillar": vp,
         })
 
-    conds = ["dense", "uniform_1024", "stride2_1024", "vlm_lod_h1_1024", "pre_vl_fps_1024"]
+    conds = [
+        "dense",
+        "vlm_checker_2048",
+        "checker_2048",
+        "uniform_1024",
+        "stride2_1024",
+        "vlm_lod_h1_1024",
+        "pre_vl_fps_1024",
+    ]
     n_warmup = 5
     n_iters = 50
 
