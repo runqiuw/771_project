@@ -19,8 +19,8 @@ import torch.nn.functional as F
 
 
 V2_KINDS = ("feat_fps", "vlm_lod_fixed", "vlm_lod_stage")
-V3_H1_KINDS = ("pre_vl_fps", "stride2", "vlm_lod_h1", "ms_fixed", "ms_dup")
-VLM_KINDS = ("vlm_lod_fixed", "vlm_lod_stage", "vlm_lod_h1", "ms_fixed", "ms_dup")
+V3_H1_KINDS = ("pre_vl_fps", "stride2", "checker", "vlm_lod_h1", "vlm_checker", "ms_fixed", "ms_dup")
+VLM_KINDS = ("vlm_lod_fixed", "vlm_lod_stage", "vlm_lod_h1", "vlm_checker", "ms_fixed", "ms_dup")
 
 
 STATE = {
@@ -49,7 +49,7 @@ def parse_cond(cond: str):
     m_v2 = re.fullmatch(r"(feat_fps|vlm_lod_fixed|vlm_lod_stage)_(\d+)", cond)
     if m_v2:
         return m_v2.group(1), int(m_v2.group(2))
-    m_v3 = re.fullmatch(r"(pre_vl_fps|stride2|vlm_lod_h1|ms_fixed|ms_dup)_(\d+)", cond)
+    m_v3 = re.fullmatch(r"(pre_vl_fps|stride2|checker|vlm_lod_h1|vlm_checker|ms_fixed|ms_dup)_(\d+)", cond)
     if m_v3:
         return m_v3.group(1), int(m_v3.group(2))
     m_v1 = re.fullmatch(r"(uniform|fps|lod|lodctrl|lodctrlbig)_(\d+)", cond)
@@ -585,6 +585,8 @@ def select_v3_h1_tokens(
 
     Supports:
       - stride2_<N>:    deterministic 2x2 spatial grid (16x16x4 = 1024)
+      - checker_<N>:     deterministic 50% checkerboard spatial grid ((y+x)%2==0 -> 512x4 = 2048)
+      - vlm_checker_<N>: 100% deterministic VLM ROI (ring | pillar, up to crit_cap*N) + checkerboard bg fill
       - pre_vl_fps_<N>: deterministic feature-space FPS on FPN res3 context_feats (32x32)
       - vlm_lod_h1_<N>: Plan A — 32x32 VLM union (ring | pillar, up to crit_cap*N) + uniform bg
       - ms_fixed_<N>:   Plan B — 128x128 nearest-PCD + bilinear-res3 inside disjoint VLM boxes
@@ -628,6 +630,121 @@ def select_v3_h1_tokens(
             "n_fine_kept": 0,
             "n_vlm_ring_kept_exact": 0,
             "n_vlm_pil_kept_exact": 0,
+        }
+        return out_cf, out_ctx, out_w, info, fine_m0, ring_m0, pil_m0
+
+    if kind == "checker":
+        # Deterministic 50% fixed-phase checkerboard subsampling ((y + x) % 2 == 0 -> 512/cam = 2048 tokens)
+        with torch.no_grad():
+            _, ncam, _, h_map, w_map = rgb_feat_map.shape
+            assert (h_map * w_map) % 2 == 0, f"checker requires even H*W; got {(h_map, w_map)}"
+            yy, xx = torch.meshgrid(
+                torch.arange(h_map, device=device, dtype=torch.long),
+                torch.arange(w_map, device=device, dtype=torch.long),
+                indexing="ij",
+            )
+            ys, xs = torch.nonzero(((yy + xx) % 2) == 0, as_tuple=True)
+            cam_ids = torch.arange(ncam, device=device, dtype=torch.long)[:, None]
+            flat_idx = (cam_ids * (h_map * w_map) + ys[None, :] * w_map + xs[None, :]).reshape(-1)
+            assert flat_idx.numel() == N, f"checker_{N} expected {flat_idx.numel()} tokens, got N={N}"
+            assert int(flat_idx[0].item()) == 0, "checker must retain index 0 for stock FPS start_idx=0 parity"
+            idx_batch = flat_idx.unsqueeze(0).expand(B, -1)
+            fine_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+            ring_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+            pil_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+        # Keep gather outside torch.no_grad() so FPN receives gradients (matches v1/stride2)
+        out_cf = torch.gather(context_feats, 1, idx_batch.unsqueeze(-1).expand(-1, -1, C))
+        out_ctx = torch.gather(context, 1, idx_batch.unsqueeze(-1).expand(-1, -1, 3))
+        out_w = torch.gather(context_world, 1, idx_batch.unsqueeze(-1).expand(-1, -1, 3))
+        info = {
+            "cond": cond,
+            "hook": "H1",
+            "n_total": int(M),
+            "n_kept": int(N),
+            "n_fine_kept": 0,
+            "n_vlm_ring_kept_exact": 0,
+            "n_vlm_pil_kept_exact": 0,
+        }
+        return out_cf, out_ctx, out_w, info, fine_m0, ring_m0, pil_m0
+
+    if kind == "vlm_checker":
+        # 100% deterministic VLM union (ring | pillar, up to crit_cap*N) + deterministic checkerboard bg fill
+        with torch.no_grad():
+            _, ncam, _, h_map, w_map = rgb_feat_map.shape
+            assert (h_map * w_map) % 2 == 0, f"vlm_checker requires even H*W; got {(h_map, w_map)}"
+            yy, xx = torch.meshgrid(
+                torch.arange(h_map, device=device, dtype=torch.long),
+                torch.arange(w_map, device=device, dtype=torch.long),
+                indexing="ij",
+            )
+            ys, xs = torch.nonzero(((yy + xx) % 2) == 0, as_tuple=True)
+            cam_ids = torch.arange(ncam, device=device, dtype=torch.long)[:, None]
+            checker_idx = (cam_ids * (h_map * w_map) + ys[None, :] * w_map + xs[None, :]).reshape(-1)
+            checker_mask = torch.zeros(M, dtype=torch.bool, device=device)
+            checker_mask[checker_idx] = True
+
+            world32 = context_world.detach().float()
+            cap = int(round(crit_cap * N))
+            idx_list = []
+            ring_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+            pil_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+            r_raw0, p_raw0 = 0, 0
+
+            def _det_sub(pool: torch.Tensor, k: int) -> torch.Tensor:
+                if k <= 0:
+                    return pool[:0]
+                if pool.numel() <= k:
+                    return pool
+                pos = torch.linspace(0, pool.numel() - 1, steps=k, device=device).round().long()
+                return pool[pos]
+
+            for b in range(B):
+                rb = _vlm_box_for_batch(vlm_ring_boxes, b, B)
+                pb = _vlm_box_for_batch(vlm_pillar_boxes, b, B)
+                assert rb and pb, f"{cond} requires VLM ring & pillar boxes!"
+                mr = in_boxes(world32[b], rb)
+                mp = in_boxes(world32[b], pb) & (~mr)
+                mv = mr | mp
+                fg_pool = torch.nonzero(mv, as_tuple=False).squeeze(-1)
+                fg_sel = _det_sub(fg_pool, min(int(fg_pool.numel()), cap))
+                need = N - int(fg_sel.numel())
+                bg_checker = torch.nonzero((~mv) & checker_mask, as_tuple=False).squeeze(-1)
+                if bg_checker.numel() >= need:
+                    bg_sel = _det_sub(bg_checker, need)
+                else:
+                    rem = torch.nonzero((~mv) & (~checker_mask), as_tuple=False).squeeze(-1)
+                    extra = _det_sub(rem, need - int(bg_checker.numel()))
+                    bg_sel = torch.cat([bg_checker, extra], dim=0)
+                idx_b = torch.sort(torch.cat([fg_sel, bg_sel], dim=0)).values
+                if idx_b.numel() < N:
+                    chosen = torch.zeros(M, dtype=torch.bool, device=device)
+                    chosen[idx_b] = True
+                    rem_all = torch.nonzero(~chosen, as_tuple=False).squeeze(-1)
+                    idx_b = torch.sort(torch.cat([idx_b, _det_sub(rem_all, N - int(idx_b.numel()))])).values
+                assert idx_b.numel() == N, f"vlm_checker_{N} got {idx_b.numel()} tokens"
+                assert bool((idx_b[1:] > idx_b[:-1]).all().item()), f"vlm_checker_{N} produced duplicate indices!"
+                idx_list.append(idx_b)
+                if b == 0:
+                    r_raw0 = int(mr.sum().item())
+                    p_raw0 = int(mp.sum().item())
+                    ring_m0 = mr[idx_b]
+                    pil_m0 = mp[idx_b]
+            idx_batch = torch.stack(idx_list, dim=0)
+            fine_m0 = torch.zeros(N, dtype=torch.bool, device=device)
+        # Keep gather outside torch.no_grad() so FPN receives gradients (matches v1/vlm_lod_h1)
+        out_cf = torch.gather(context_feats, 1, idx_batch.unsqueeze(-1).expand(-1, -1, C))
+        out_ctx = torch.gather(context, 1, idx_batch.unsqueeze(-1).expand(-1, -1, 3))
+        out_w = torch.gather(context_world, 1, idx_batch.unsqueeze(-1).expand(-1, -1, 3))
+        info = {
+            "cond": cond,
+            "hook": "H1",
+            "n_total": int(M),
+            "n_kept": int(N),
+            "n_fine_kept": 0,
+            "n_vlm_ring_raw": r_raw0,
+            "n_vlm_pil_raw": p_raw0,
+            "n_vlm_ring_kept_exact": int(ring_m0.sum().item()),
+            "n_vlm_pil_kept_exact": int(pil_m0.sum().item()),
         }
         return out_cf, out_ctx, out_w, info, fine_m0, ring_m0, pil_m0
 
