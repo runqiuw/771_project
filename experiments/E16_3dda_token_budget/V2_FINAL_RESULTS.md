@@ -62,7 +62,7 @@ All 4 primary checkpoints verified `non_finite_tensors == 0`, all 339 CLIP RN50 
 
 ## 3. Stage 5 Paired Closed-Loop Rollout Results (`n = 75`, 25 Episode Clusters × 3 Reps)
 
-Regenerated directly via [`analyze_v2_final.py`](file:///d:/scripts/771-plan1/experiments/E16_3dda_token_budget/analyze_v2_final.py) from isolated per-arm tags (`ft_v2_*_step10k`) paired against reused v1 `dense` (`ft_n1024_step10k_dense`), archived in [`results/insert_peg_v2_step10000.jsonl`](file:///d:/scripts/771-plan1/experiments/E16_3dda_token_budget/results/insert_peg_v2_step10000.jsonl) and [`results/v2_stats_summary.json`](file:///d:/scripts/771-plan1/experiments/E16_3dda_token_budget/results/v2_stats_summary.json).
+Regenerated directly via [`analyze_v2_final.py`](analyze_v2_final.py) from isolated per-arm tags (`ft_v2_*_step10k`) paired against reused v1 `dense` (`ft_n1024_step10k_dense`), archived in [`results/insert_peg_v2_step10000.jsonl`](results/insert_peg_v2_step10000.jsonl) and [`results/v2_stats_summary.json`](results/v2_stats_summary.json).
 
 ### 3.1 Per-Arm Success Rates & Failure Diagnostics
 
@@ -115,7 +115,7 @@ Per-step realized counts from `v2_stats_summary.json` (distinguishing strict ROI
 
 ## 4. Stage 6 True `B=1, L=1` Latency, GFLOPs, and Peak VRAM Benchmark
 
-Measured via [`bench_v2_latency.py`](file:///d:/scripts/771-plan1/experiments/E16_3dda_token_budget/bench_v2_latency.py) (`NVIDIA GeForce RTX 4060 Laptop GPU`, PyTorch `2.4.1+cu118`, `5` real cached test Step-0 scenes from `v2_step0_test_cache`, `5` warmup + `20` synchronized CUDA-event timed iterations, exact `FlopCounterMode`, matching real rollout `B = 1, L = interpolation_length - 1 = 1` and `100` DDPM steps; raw data in [`results/v2_latency_flops_b1_l1.json`](file:///d:/scripts/771-plan1/experiments/E16_3dda_token_budget/results/v2_latency_flops_b1_l1.json)):
+Measured via [`bench_v2_latency.py`](bench_v2_latency.py) (`NVIDIA GeForce RTX 4060 Laptop GPU`, PyTorch `2.4.1+cu118`, `5` real cached test Step-0 scenes from `v2_step0_test_cache`, `5` warmup + `20` synchronized CUDA-event timed iterations, exact `FlopCounterMode`, matching real rollout `B = 1, L = interpolation_length - 1 = 1` and `100` DDPM steps; raw data in [`results/v2_latency_flops_b1_l1.json`](results/v2_latency_flops_b1_l1.json)):
 
 | Condition | Tokens (`pre → dec`) | CLIP (ms) | VL Attn (ms) | Select / FPS (ms) | Grip + PE (ms) | 100-Step Diff (ms) | **E2E Step (ms)** | **Total GFLOPs** | **Post-CLIP GFLOPs** | Peak VRAM |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
