@@ -3,6 +3,9 @@
 **UW–Madison · CS 771 Final Project**  
 Yunhao Li · Runqiu Wang · Mingkai Wang
 
+- **Final Presentation Slides:** [`slides/CS771_LoD_Final.pptx`](slides/CS771_LoD_Final.pptx)
+- **Full Verified Results & Statistical Tests:** [`experiments/E16_3dda_token_budget/RESULTS.md`](experiments/E16_3dda_token_budget/RESULTS.md)
+
 ---
 
 ## Overview
@@ -38,23 +41,36 @@ All methods share identical `10,000`-step fine-tuning (`step_10000.pth`) and pai
 
 ## Repository Contents
 
-All code and archived results live in [`experiments/E16_3dda_token_budget/`](experiments/E16_3dda_token_budget/README.md):
-
-| File | Role |
-| :--- | :--- |
-| [`token_budget.py`](experiments/E16_3dda_token_budget/token_budget.py) | Non-invasive Hook H1 3D point selector (`vlm_lod_h1`, `stride2`, `uniform`, `lod`, `dense`) |
-| [`vlm_grounding.py`](experiments/E16_3dda_token_budget/vlm_grounding.py) | Step-0 VLM 2D box grounding + calibrated RGB-D 3D lifting |
-| [`vlm_tracker.py`](experiments/E16_3dda_token_budget/vlm_tracker.py) | Causal grasp-anchored rigid 3D box tracker |
-| [`vlm_grounding_cache.json`](experiments/E16_3dda_token_budget/vlm_grounding_cache.json) | Frozen Step-0 VLM detections across 150 train/val/test scenes |
-| [`regions.py`](experiments/E16_3dda_token_budget/regions.py) | Simulator GT 3D box definitions (for `GT Boxes` upper bound & critical-point metrics) |
-| [`finetune_e16.py`](experiments/E16_3dda_token_budget/finetune_e16.py) / [`colab_h100_finetune.ipynb`](experiments/E16_3dda_token_budget/colab_h100_finetune.ipynb) | Matched-protocol 10,000-step fine-tuning script & Colab notebook |
-| [`build_train_dataset.py`](experiments/E16_3dda_token_budget/build_train_dataset.py) / [`fetch_train_seeds.py`](experiments/E16_3dda_token_budget/fetch_train_seeds.py) | RLBench PerAct training dataset preparation |
-| [`run_e16.py`](experiments/E16_3dda_token_budget/run_e16.py) | Paired 75-rollout closed-loop RLBench evaluation runner |
-| [`bench_h1_b1_l1.py`](experiments/E16_3dda_token_budget/bench_h1_b1_l1.py) | Interleaved `B=1, L=1` GPU encoder latency, GFLOPs & peak VRAM benchmark |
-| [`analyze_v3_final.py`](experiments/E16_3dda_token_budget/analyze_v3_final.py) | Deterministic paired statistics, Wilson CIs & exact cluster permutation tests |
-| [`test_v2_preflight.py`](experiments/E16_3dda_token_budget/test_v2_preflight.py) | Preflight verification (VLM cache, rigid tracker & autograd parity) |
-| [`setup_wsl_env.sh`](experiments/E16_3dda_token_budget/setup_wsl_env.sh) | WSL / Linux environment setup script |
-| [`RESULTS.md`](experiments/E16_3dda_token_budget/RESULTS.md) & [`results/`](experiments/E16_3dda_token_budget/results/) | Verified result tables, archived rollout logs (`.jsonl`), stats (`.json`), and interactive 3D point-cloud viewer ([`e16_3d_pointcloud_viewer.html`](experiments/E16_3dda_token_budget/results/e16_3d_pointcloud_viewer.html)) |
+```text
+.
+├── README.md
+├── slides/
+│   └── CS771_LoD_Final.pptx                 # Final presentation slides (13 slides)
+└── experiments/
+    └── E16_3dda_token_budget/
+        ├── README.md                        # Experiment overview & commands
+        ├── RESULTS.md                       # Verified results tables, CIs & failure analysis
+        ├── token_budget.py                  # Non-invasive Hook H1 3D point selector
+        ├── vlm_grounding.py                 # Step-0 VLM 2D grounding + calibrated 3D lifting
+        ├── vlm_tracker.py                   # Causal grasp-anchored rigid 3D box tracker
+        ├── vlm_grounding_cache.json         # Frozen Step-0 VLM detections (150 scenes)
+        ├── regions.py                       # Simulator GT 3D box definitions (upper bound & metrics)
+        ├── finetune_e16.py                  # Matched-protocol 10,000-step fine-tuning script
+        ├── colab_h100_finetune.ipynb        # Colab fine-tuning notebook
+        ├── build_train_dataset.py           # RLBench PerAct training dataset builder
+        ├── fetch_train_seeds.py             # PerAct demo seed extractor
+        ├── run_e16.py                       # Paired 75-rollout closed-loop evaluation runner
+        ├── bench_h1_b1_l1.py                # Interleaved B=1, L=1 GPU latency & GFLOPs benchmark
+        ├── analyze_v3_final.py              # Deterministic paired stats & exact cluster permutation tests
+        ├── test_v2_preflight.py             # Preflight checks (VLM cache, tracker & autograd parity)
+        ├── setup_wsl_env.sh                 # WSL / Linux environment setup script
+        └── results/
+            ├── insert_peg_v3_step10000.jsonl      # 150 paired rollouts (Ours & Uniform Grid)
+            ├── insert_peg_ft_step10000.jsonl      # Matched comparators (Full, GT Boxes & Random)
+            ├── v3_stats_summary.json              # Exact paired stats, CIs, retention & yaw metrics
+            ├── h1_latency_flops_b1_l1.json        # RTX 4060 latency, GFLOPs & peak VRAM benchmark
+            └── e16_3d_pointcloud_viewer.html      # Interactive 3D WebGL viewer of post-FPS points
+```
 
 ---
 
