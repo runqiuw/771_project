@@ -1,23 +1,34 @@
 #!/usr/bin/env bash
+# Configure environment variables and install PyRep + lightweight RLBench deps inside an
+# existing Python 3.10 + PyTorch 2.4.1+cu118 + DGL 1.1.3 conda environment (e.g. ~/e16/env).
+#
+# Prerequisites (not auto-installed by this script):
+#   1. CoppeliaSim 4.1 Edu (set COPPELIASIM_ROOT before running)
+#   2. third_party/{3d_diffuser_actor@4faf00b, PyRep, RLBench} placed under repo root
 set -euo pipefail
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+: "${COPPELIASIM_ROOT:?Please export COPPELIASIM_ROOT=/path/to/CoppeliaSim_Edu_V4_1_0_Ubuntu20_04 before running}"
+ENV_PREFIX="${E16_ENV_PREFIX:-$HOME/e16/env}"
+
 mkdir -p "$HOME/e16"
-cat > "$HOME/e16/env.sh" << 'EOF'
-export COPPELIASIM_ROOT=$HOME/e15/CoppeliaSim_Edu_V4_1_0_Ubuntu20_04
-export LD_LIBRARY_PATH=$COPPELIASIM_ROOT:$HOME/e15/extralib:$HOME/e16/env/lib
-export QT_QPA_PLATFORM_PLUGIN_PATH=$COPPELIASIM_ROOT
-export PATH=$HOME/e16/env/bin:$PATH
+cat > "$HOME/e16/env.sh" << EOF
+export COPPELIASIM_ROOT="$COPPELIASIM_ROOT"
+export LD_LIBRARY_PATH="\$COPPELIASIM_ROOT:${ENV_PREFIX}/lib:\${LD_LIBRARY_PATH:-}"
+export QT_QPA_PLATFORM_PLUGIN_PATH="\$COPPELIASIM_ROOT"
+export PATH="${ENV_PREFIX}/bin:\$PATH"
 export PIP_NO_CACHE_DIR=1
-export PYTHONPATH="/mnt/d/scripts/771-plan1/third_party/3d_diffuser_actor:/mnt/d/scripts/771-plan1/third_party/PyRep:/mnt/d/scripts/771-plan1/third_party/RLBench"
+export PYTHONPATH="${REPO_ROOT}/third_party/3d_diffuser_actor:${REPO_ROOT}/third_party/PyRep:${REPO_ROOT}/third_party/RLBench:\${PYTHONPATH:-}"
 EOF
 
+# shellcheck disable=SC1090
 source "$HOME/e16/env.sh"
 
 echo "=== Installing PyRep (cffi build against CoppeliaSim 4.1) ==="
-cd /mnt/d/scripts/771-plan1/third_party/PyRep
+cd "${REPO_ROOT}/third_party/PyRep"
 pip install --no-build-isolation -e .
 
-echo "=== RLBench (peract) is pure Python on PYTHONPATH; install missing deps only ==="
+echo "=== Installing lightweight pure-Python RLBench deps ==="
 pip install pyyaml natsort pyquaternion
 
 echo "=== Verifying imports ==="

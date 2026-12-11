@@ -51,7 +51,7 @@ import token_budget
 import vlm_tracker
 
 
-DEFAULT_DATA_DIR = "/mnt/d/scripts/771 project/third_party/sam2act/sam2act/data/test"
+DEFAULT_DATA_DIR = os.path.join(ROOT, "data", "rlbench_test")
 DEFAULT_CKPT = os.path.join(DDA_DIR, "train_logs", "diffuser_actor_peract.pth")
 DEFAULT_INSTR = os.path.join(DDA_DIR, "instructions", "peract", "instructions.pkl")
 DEFAULT_BOUNDS = os.path.join(DDA_DIR, "tasks", "18_peract_tasks_location_bounds.json")

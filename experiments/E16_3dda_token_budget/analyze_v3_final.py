@@ -385,6 +385,12 @@ def export_compact_v3_jsonl(
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument(
+        "--from-results",
+        action="store_true",
+        help="Recompute headline 5-arm paired SRs, 95%% Wilson CIs, exact 2^nz cluster permutation p-values, "
+             "Holm adjustments, and n=70 sensitivity checks strictly from tracked results/*.jsonl (no runs/ needed).",
+    )
     ap.add_argument("--dense-jsonl", default=str(RUNS / "ft_n1024_step10k_dense" / "episodes.jsonl"))
     ap.add_argument("--uniform-jsonl", default=str(RUNS / "ft_n1024_step10k_uniform_1024" / "episodes.jsonl"))
     ap.add_argument("--oracle-jsonl", default=str(RUNS / "ft_n1024_step10k_lod_1024" / "episodes.jsonl"))
@@ -397,6 +403,63 @@ def main():
     ap.add_argument("--out-json", default=str(HERE / "results" / "v3_stats_summary.json"))
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
+
+    if args.from_results:
+        ft_path = HERE / "results" / "insert_peg_ft_step10000.jsonl"
+        v3_path = HERE / "results" / "insert_peg_v3_step10000.jsonl"
+        by_cond = {
+            "dense": load_arm(ft_path, "dense", False),
+            "lod_1024": load_arm(ft_path, "lod_1024", False),
+            "vlm_lod_h1_1024": load_arm(v3_path, "vlm_lod_h1_1024", False),
+            "stride2_1024": load_arm(v3_path, "stride2_1024", False),
+            "uniform_1024": load_arm(ft_path, "uniform_1024", False),
+        }
+        conds = ["dense", "lod_1024", "vlm_lod_h1_1024", "stride2_1024", "uniform_1024"]
+        keys = assert_paired(by_cond, conds)
+
+        print("\n## Verified Closed-Loop Success Rates (recomputed from tracked results/*.jsonl, n=75)\n")
+        print("| Condition | Succ / N | SR | 95% Wilson CI | By Rep | Mover Errs |")
+        print("| :--- | :---: | :---: | :---: | :---: | :---: |")
+        for c in conds:
+            k_succ = sum(int(bool(by_cond[c][k]["success"])) for k in keys)
+            lo, hi = wilson_ci(k_succ, len(keys))
+            by_rep = [sum(int(bool(by_cond[c][k]["success"])) for k in keys if k[0] == r) for r in (0, 1, 2)]
+            n_err = sum(1 for k in keys if by_cond[c][k].get("error") is not None)
+            print(
+                f"| `{c}` | **{k_succ} / {len(keys)}** | **{100.0 * k_succ / len(keys):.1f}%** | "
+                f"`[{100.0 * lo:.2f}%, {100.0 * hi:.2f}%]` | `{by_rep}` | {n_err} |"
+            )
+
+        primary_pairs = [("vlm_lod_h1_1024", "stride2_1024"), ("vlm_lod_h1_1024", "uniform_1024")]
+        desc_pairs = [("vlm_lod_h1_1024", "lod_1024"), ("vlm_lod_h1_1024", "dense")]
+        prim = [paired_stats(by_cond[a], by_cond[b], keys, seed=args.seed) for a, b in primary_pairs]
+        holm_ex = holm_adjust([r["p_cluster_exact"] for r in prim])
+        print("\n## Paired Exact 2^nz 25-Scene Cluster Permutation Tests\n")
+        print("| Comparison | Role | Delta | 25-Cluster Boot 95% CI | W / L | Exact Cluster p | Holm-adj p |")
+        print("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |")
+        for (a, b), r, hp in zip(primary_pairs, prim, holm_ex):
+            lo, hi = r["boot_ci95_pp"]
+            print(
+                f"| `{a}` vs `{b}` | primary | **{r['delta_pp']:+.1f} pp** | `[{lo:+.1f}, {hi:+.1f}] pp` | "
+                f"`{r['wins']}W / {r['losses']}L` | `{r['p_cluster_exact']:.5f}` | **{hp:.5f}** |"
+            )
+        for a, b in desc_pairs:
+            r = paired_stats(by_cond[a], by_cond[b], keys, seed=args.seed)
+            lo, hi = r["boot_ci95_pp"]
+            print(
+                f"| `{a}` vs `{b}` | descriptive | **{r['delta_pp']:+.1f} pp** | `[{lo:+.1f}, {hi:+.1f}] pp` | "
+                f"`{r['wins']}W / {r['losses']}L` | `{r['p_cluster_exact']:.5f}` | — |"
+            )
+
+        stride2_err_keys = [k for k in keys if by_cond["stride2_1024"][k].get("error") is not None]
+        keys_no_err = [k for k in keys if k not in set(stride2_err_keys)]
+        se_grid = paired_stats(by_cond["vlm_lod_h1_1024"], by_cond["stride2_1024"], keys_no_err, seed=args.seed)
+        se_unif = paired_stats(by_cond["vlm_lod_h1_1024"], by_cond["uniform_1024"], keys_no_err, seed=args.seed)
+        se_holm = holm_adjust([se_grid["p_cluster_exact"], se_unif["p_cluster_exact"]])
+        print("\n## Sensitivity Check (excluding stride2's 5 below-floor mover errors, n=70)\n")
+        print(f"  vlm_lod_h1_1024 vs stride2_1024: delta={se_grid['delta_pp']:+.2f}pp W/L={se_grid['wins']}/{se_grid['losses']} p_exact={se_grid['p_cluster_exact']:.5f} p_holm={se_holm[0]:.5f}")
+        print(f"  vlm_lod_h1_1024 vs uniform_1024: delta={se_unif['delta_pp']:+.2f}pp W/L={se_unif['wins']}/{se_unif['losses']} p_exact={se_unif['p_cluster_exact']:.5f} p_holm={se_holm[1]:.5f}")
+        return
 
     by_cond = {
         "dense": load_arm(Path(args.dense_jsonl), "dense", False),
