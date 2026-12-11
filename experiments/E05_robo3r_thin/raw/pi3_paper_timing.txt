@@ -1,7 +1,0 @@
-images 800
-wall_s 273.9
-model_s 212.8
-model_s_per_img 0.2660
-peak_alloc_GiB 5.663
-peak_reserved_GiB 5.900
-args {'model': 'pi3', 'splits': 'notgrip,grip', 'scene_start': 0, 'n_scenes': 100, 'scene_stride': 10, 'frames': '0,3,6,9', 'cams': '0,1,2,3', 'bs': 4, 'workers': 1, 'paper_mode': True, 'out': 'D:\\scripts\\771 project\\results\\r3_robo3r_thin\\raw', 'save_pred': '', 'tag': 'pi3_paper', 'limit': 0, 'analysis_procs': 2}

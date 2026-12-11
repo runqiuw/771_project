@@ -1,8 +1,0 @@
-Wed Oct 21 08:50:03     2026
-WSL:
-1735761387	/home/cooper/.cache
-762689332	/home/cooper/.local
-WIN:
-8738765	C:\Users\user\AppData\Local/pip
-2315707338	C:\Users\user/.cache
-new files outside project since baseline (Windows pip / .cache, WSL home):

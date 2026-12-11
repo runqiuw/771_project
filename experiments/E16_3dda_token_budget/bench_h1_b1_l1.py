@@ -5,13 +5,11 @@ import glob, json, os, pickle, sys
 from pathlib import Path
 import blosc, einops, numpy as np, torch
 
-E16_DIR = "/mnt/d/scripts/771-plan1/experiments/E16_3dda_token_budget"
-ROOT = "/mnt/d/scripts/771-plan1"
+E16_DIR = str(Path(__file__).resolve().parent)
+ROOT = str(Path(__file__).resolve().parents[2])
 DDA_DIR = f"{ROOT}/third_party/3d_diffuser_actor"
-E15_DIR = f"{ROOT}/experiments/E15_sam2act_local_coarsening"
 sys.path.insert(0, E16_DIR)
 sys.path.insert(0, DDA_DIR)
-sys.path.insert(0, E15_DIR)
 
 import token_budget, vlm_tracker
 from run_e16 import DEFAULT_BOUNDS, DEFAULT_CKPT, DEFAULT_INSTR, load_3dda_model

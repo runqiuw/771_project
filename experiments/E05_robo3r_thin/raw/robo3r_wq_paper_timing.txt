@@ -1,7 +1,0 @@
-images 1600
-wall_s 635.5
-model_s 421.6
-model_s_per_img 0.2635
-peak_alloc_GiB 5.757
-peak_reserved_GiB 6.033
-args {'model': 'robo3r_wq', 'splits': 'notgrip,grip', 'scene_start': 0, 'n_scenes': 200, 'scene_stride': 5, 'frames': '0,3,6,9', 'cams': '0,1,2,3', 'bs': 4, 'workers': 3, 'paper_mode': True, 'out': 'D:\\scripts\\771 project\\results\\r3_robo3r_thin\\raw', 'save_pred': '', 'tag': 'robo3r_wq_paper', 'limit': 0, 'analysis_procs': 3}

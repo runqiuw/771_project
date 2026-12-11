@@ -30,11 +30,9 @@ import torch.nn.functional as F
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 DDA_DIR = os.path.join(ROOT, "third_party", "3d_diffuser_actor")
-E15_DIR = os.path.join(ROOT, "experiments", "E15_sam2act_local_coarsening")
 
 sys.path.insert(0, HERE)
 sys.path.insert(0, DDA_DIR)
-sys.path.insert(0, E15_DIR)
 
 from diffuser_actor.trajectory_optimization.diffuser_actor import DiffuserActor
 from utils.common_utils import get_gripper_loc_bounds, load_instructions
